@@ -1428,3 +1428,14 @@ A team deploys one `gerrit.auth.command` for every reader, and will replace it w
 - **A variable per key, such as `QREVIEW_CONF_GERRIT_AUTH_COMMAND`.** The command is a list, which a variable holds only through a parsing of its own. Each key needs a name, and a new shared setting needs an edit of the shell profile.
 - **`XDG_CONFIG_DIRS`.** It is the standard for this, but a common profile that sets it changes where every other program looks for its configuration.
 - **A fixed path such as `/etc/qreview/config.json`.** The team cannot write there on every machine.
+
+## 2026-12-01 — Fix works on the change of a colleague
+
+A reader took over the series of a colleague: they checked it out, rebased it, and reviewed it in qreview. Fix the series answered "The series has no open thread", and Fix this change was hidden, because the colleague was still the author of each commit. The export asked the agent for help with a review, and said not to change the code. The reader had to ask the agent in a thread to apply the remarks.
+
+**Decision.** Fix, the fix route, Apply on a thread of Gerrit, and the export no longer look at `own`. The reader decides whether to amend a change or to send remarks to Gerrit. The export asks for a fix on every change, and a series asks once. This replaces the part of the decision of 2026-11-13 about the export and the fix route. `own` still decides the staging of the agent on the change of a colleague (2026-11-17).
+
+**Rejected:**
+
+- **A "Take over this series" switch in the page.** It needs a stored state, a new format of the store, and one more control. Both buttons on every change say the same with no rule.
+- **Keeping the rule, and telling the reader to reset the author.** `git commit --amend --reset-author` on each commit takes the credit from the colleague.

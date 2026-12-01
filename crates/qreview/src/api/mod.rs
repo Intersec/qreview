@@ -1527,15 +1527,9 @@ async fn fix(
     Query(query): Query<FixQuery>,
 ) -> Result<StatusCode, ApiError> {
     let session = state.session.read().await;
-    let Some(change) = session.series.changes.iter().find(|c| c.key == key) else {
+    if !session.series.changes.iter().any(|c| c.key == key) {
         return Err(ApiError::not_found(format!(
             "no change {key} in the series"
-        )));
-    };
-    // The reader does not amend the commits of a colleague, section 5.9.
-    if !change.own {
-        return Err(ApiError::bad_request(format!(
-            "{key} is the change of a colleague. Ask the agent about a thread instead"
         )));
     }
     drop(session);
@@ -4368,7 +4362,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_change_of_a_colleague_takes_no_fix() {
+    async fn the_change_of_a_colleague_takes_a_fix() {
         let repo = fixture().await;
         let state = AppState::new(session_of(&repo, Options::new()).await, TOKEN.to_owned());
         for change in &mut state.session.write().await.series.changes {
@@ -4377,16 +4371,13 @@ mod tests {
         drop(state.events.agent_waits());
         let server = app(state.clone());
 
-        let (status, body) = json(server, post("/api/changes/I8f3ac21/fix", "")).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-        assert!(
-            state
-                .events
-                .after(Some(0), std::time::Duration::ZERO, None)
-                .await
-                .events
-                .is_empty()
-        );
+        let (status, _) = json(server, post("/api/changes/I8f3ac21/fix", "")).await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        let batch = state
+            .events
+            .after(Some(0), std::time::Duration::ZERO, None)
+            .await;
+        assert_eq!(batch.events[0].kind, Kind::Fix);
     }
 
     #[tokio::test]

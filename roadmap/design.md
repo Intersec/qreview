@@ -1230,9 +1230,8 @@ A comment is never lost: the local remark stays in the store in each case.
 
 A change is the reader's own when the author email of its commit equals `git config user.email`. Any other change is the change of a colleague. On such a change:
 
-- **Fix this change** is hidden, and **Fix the series** skips it. The reader does not amend the commits of a colleague. The fix route refuses such a change, and the procedure of the agent says to skip a change whose `own` is false.
-- **Ask agent** stays. The agent helps the reader read the code and word a remark.
-- The export asks for help with a review, not for a fix (section 9). It also holds the remarks staged for Gerrit and not sent: the agent helps word them.
+- **Fix this change**, **Fix the series** and the export work as on a change of the reader. The reader decides whether to amend the change or to send remarks to Gerrit: a reader who takes over the series of a colleague amends it.
+- The export also holds the remarks staged for Gerrit and not sent: the agent helps word them.
 
 For Gerrit starts clear in every box, as on a change of the reader: the reader decides what goes to Gerrit. The agent stages without a request on such a change, though. A remark of the reader on the change of a colleague is meant for its author, so when the agent answers it with a remark for the author, it stages that remark (`qreview stage`). Its own remarks on such a change are staged too: `qreview comment` stages them without `--gerrit`, and writes a plain remark where Gerrit does not hold the version. Nothing leaves before the reader clicks Send.
 
@@ -1831,17 +1830,9 @@ Rules for the format:
   "Some comments come from reviewers on Gerrit, and name them."
 - A remark staged or sent for Gerrit is not in it (section 5.8). It is a
   message to a colleague, not work.
-- On the change of a colleague (section 5.9), the opening asks for help
-  rather than a fix: "I am reviewing this change by <author> and left the
-  comments below. Help me review it: answer each comment, and do not change
-  the code." A series of changes of colleagues only asks it once: "I am
-  reviewing this series and left the comments below. Help me review it:
-  answer each comment, and do not change the code." A series that holds
-  changes of both kinds opens with "I left the comments below on this
-  series.", and says it per change, under the heading of each one: "This
-  change is mine. Please address these comments." or "This change is by
-  <author>. Help me review it: answer each comment, and do not change the
-  code."
+- The change of a colleague (section 5.9) gets the same opening as a
+  change of the reader. The export of a series asks once: "I reviewed this
+  series and left the comments below. Please address them."
 
 The comments are ordered the way a reader walks the code:
 

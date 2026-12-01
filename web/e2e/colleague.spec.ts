@@ -1,5 +1,5 @@
-// The change of a colleague, section 5.9 of the design: the reader reviews
-// it and never fixes it, so Fix leaves it alone and a remark is for Gerrit.
+// The change of a colleague, section 5.9 of the design: Fix works as on a
+// change of the reader, and a remark of the agent is for Gerrit.
 
 import { execFileSync } from 'node:child_process';
 import { expect, test } from '@playwright/test';
@@ -22,18 +22,18 @@ test.beforeEach(async ({ page }) => {
 
 test.afterEach(() => server?.stop());
 
-test('the change of a colleague has no Fix, and a remark starts in qreview', async ({ page }) => {
-  await expect(page.getByRole('button', { name: /^Fix this change/ })).toHaveCount(0);
+test('the change of a colleague has Fix, and a remark starts in qreview', async ({ page }) => {
+  await expect(page.getByRole('button', { name: /^Fix this change/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Fix the series/ })).toBeVisible();
 
   await page.locator('td.gutter-comment[data-column="new"]').first().click();
   await expect(page.locator('form.talk-box').getByLabel('For Gerrit')).not.toBeChecked();
 });
 
-test('the export asks for help with the review, not for a fix', () => {
+test('the export asks for a fix, and still marks the change as not own', () => {
   server.agent(['comment', 'src/net.blk', '--body', 'Why a loop?']);
 
-  expect(server.agent(['export'])).toContain('Help me');
+  expect(server.agent(['export'])).toContain('Please address them.');
   const json = JSON.parse(server.agent(['export', '--json'])) as {
     changes: { own: boolean }[];
   };
