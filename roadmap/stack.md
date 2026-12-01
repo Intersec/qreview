@@ -1439,3 +1439,15 @@ A reader took over the series of a colleague: they checked it out, rebased it, a
 
 - **A "Take over this series" switch in the page.** It needs a stored state, a new format of the store, and one more control. Both buttons on every change say the same with no rule.
 - **Keeping the rule, and telling the reader to reset the author.** `git commit --amend --reset-author` on each commit takes the credit from the colleague.
+
+## 2026-12-01 — A change belongs to its committer
+
+The agent stages its remarks for Gerrit without a request on the change of a colleague (2026-11-17). A change was the reader's own when its author email equalled `user.email`. A reader who takes over the series of a colleague keeps the colleague as author, so the agent staged remarks that the reader meant as work.
+
+**Decision.** `own` compares the committer email with `user.email`. A rebase, an amend or a cherry-pick makes the reader the committer and keeps the author. A change fetched from Gerrit keeps the uploader as committer, so the review of a colleague stays as it was. The walk of the series still stops at a commit of another author.
+
+**Rejected:**
+
+- **A "Take over this series" switch in the page.** It needs a stored state, a new format of the store, and one more control.
+
+A known miss: when the reader clicks Rebase in the interface of Gerrit, Gerrit can make the reader the committer of the change of a colleague. The agent then stages nothing without a request on it, and the reader ticks For Gerrit.
