@@ -17,7 +17,7 @@ const FIELD: char = '\x00';
 /// UTC and another prints `Z`, so the pipeline disagreed with the machine
 /// that wrote the test. A count of seconds says the same thing everywhere,
 /// and the tool formats it once, its own way.
-const FORMAT: &str = "--format=%H%x00%P%x00%an%x00%ae%x00%at%x00%s%x00%B%x1e";
+const FORMAT: &str = "--format=%H%x00%P%x00%an%x00%ae%x00%ce%x00%at%x00%s%x00%B%x1e";
 
 /// One commit, with the parts a review reads.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,6 +26,7 @@ pub struct CommitInfo {
     pub parents: Vec<String>,
     pub author: String,
     pub email: String,
+    pub committer_email: String,
     /// The author date, RFC 3339 in UTC, formatted by this tool.
     pub date: String,
     pub subject: String,
@@ -128,6 +129,7 @@ fn parse_one(record: &str) -> Option<CommitInfo> {
     let parents = fields.next()?;
     let author = fields.next()?.to_owned();
     let email = fields.next()?.to_owned();
+    let committer_email = fields.next()?.to_owned();
     let date = iso_utc(fields.next()?);
     let subject = fields.next()?.to_owned();
     let message = fields.next()?.to_owned();
@@ -140,6 +142,7 @@ fn parse_one(record: &str) -> Option<CommitInfo> {
         parents: parents.split_whitespace().map(str::to_owned).collect(),
         author,
         email,
+        committer_email,
         date,
         subject,
         message,
@@ -195,6 +198,7 @@ mod tests {
         assert_eq!(head.subject, "first: do a thing");
         assert_eq!(head.author, "Test Author");
         assert_eq!(head.email, "author@example.com");
+        assert_eq!(head.committer_email, "author@example.com");
         assert_eq!(head.date, "2026-01-01T00:00:00Z");
         assert!(head.parents.is_empty());
         assert!(!head.is_merge());

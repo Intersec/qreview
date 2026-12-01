@@ -2445,7 +2445,29 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_change_written_by_somebody_else_is_not_the_readers_own() {
+    async fn a_change_rebased_by_the_reader_is_the_readers_own() {
+        let repo = build_repo(&[
+            commit("mine").file("a.txt", "1\n"),
+            commit("theirs")
+                .file("a.txt", "2\n")
+                .author("Other Person", "other@example.com"),
+        ])
+        .await;
+        // The reader takes the series over: the author stays, the reader
+        // becomes the committer.
+        repo.git(&["commit", "--amend", "--no-edit"]).await;
+
+        let session = Session::open(repo.path(), &Options::new(), Languages::new())
+            .await
+            .unwrap();
+
+        let head = &session.series.changes[0];
+        assert_eq!(head.author, "Other Person");
+        assert!(head.own, "{head:?}");
+    }
+
+    #[tokio::test]
+    async fn a_change_committed_by_somebody_else_is_not_the_readers_own() {
         let repo = build_repo(&[
             commit("mine").file("a.txt", "1\n"),
             commit("theirs")

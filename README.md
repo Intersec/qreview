@@ -184,8 +184,9 @@ If the agent waits for an answer, the dialog lists those questions instead
 and sends nothing. The buttons are greyed out while no agent runs
 `qreview wait`.
 
-**A change of a colleague**, one whose author email is not your
-`user.email`, takes Fix like any other change. You decide whether to
+**A change of a colleague**, one whose committer email is not your
+`user.email`, takes Fix like any other change. Once you rebase or amend
+it, you are its committer, and the change is yours. You decide whether to
 amend it or to send your remarks to Gerrit. A remark on such a change
 is for its author: when the agent answers it with a remark
 for the author, it stages that remark For Gerrit without a request. You

@@ -471,7 +471,7 @@ pub(crate) fn summary(info: CommitInfo) -> ChangeSummary {
         worktree: false,
         lines: None,
         own: true,
-        email: info.email,
+        email: info.committer_email,
     }
 }
 

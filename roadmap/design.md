@@ -1228,7 +1228,7 @@ A comment is never lost: the local remark stays in the store in each case.
 
 ### 5.9 A change of a colleague
 
-A change is the reader's own when the author email of its commit equals `git config user.email`. Any other change is the change of a colleague. On such a change:
+A change is the reader's own when the committer email of its commit equals `git config user.email`. Any other change is the change of a colleague. A rebase or an amend makes the reader the committer and keeps the author, so a series that the reader took over is the reader's own. A change fetched from Gerrit keeps the uploader as committer. On the change of a colleague:
 
 - **Fix this change**, **Fix the series** and the export work as on a change of the reader. The reader decides whether to amend the change or to send remarks to Gerrit: a reader who takes over the series of a colleague amends it.
 - The export also holds the remarks staged for Gerrit and not sent: the agent helps word them.

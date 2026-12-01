@@ -218,6 +218,7 @@ mod tests {
             parents: Vec::new(),
             author: "T".to_owned(),
             email: "t@e".to_owned(),
+            committer_email: "t@e".to_owned(),
             date: String::new(),
             subject: "work".to_owned(),
             message: format!("work{trailer}"),

@@ -57,11 +57,12 @@ pub struct ChangeSummary {
     /// Absent on a merge, and when git could not count them.
     #[serde(default)]
     pub lines: Option<LineCount>,
-    /// The author email of the commit equals `user.email`. False on the
+    /// The committer email of the commit equals `user.email`. False on the
     /// change of a colleague, section 5.9 of the design.
     #[serde(default = "own_by_default")]
     pub own: bool,
-    /// The author email of the commit, kept to decide `own`.
+    /// The committer email of the commit, kept to decide `own`. A rebase
+    /// makes the reader the committer and keeps the author.
     #[serde(skip)]
     pub email: String,
 }
