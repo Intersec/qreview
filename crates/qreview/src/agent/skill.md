@@ -244,8 +244,6 @@ The user asked for a fix of every change of the series: deal with every
 open thread of the series.
 
 1. `qreview export --json` lists the open threads of each change.
-   Skip a change with `"own": false`: it belongs to a colleague (see "A
-   change of a colleague").
 2. Sort them as in "Fix a change".
 3. For each commit that has a thread to fix, note its sha, make its fixes,
    and stage only those edits. Then run `git commit --fixup=<sha>`. The top
@@ -261,9 +259,9 @@ open thread of the series.
 ## A change of a colleague
 
 A change whose `own` is false in `qreview export --json` belongs to a
-colleague. The user reviews it, and never amends it:
+colleague. When the user asks for a fix, fix it as any other change: the
+user can take over the series of a colleague. Outside a fix:
 
-- Change no code and no commit for it, even in a fix.
 - A remark of the user on it is meant for the author. When your answer
   leads to a remark for the author, stage it at once, in the same turn. Do
   not ask whether it goes to Gerrit: the user reads it, and sends or

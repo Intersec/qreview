@@ -25,6 +25,13 @@ context only.";
 const THREADS: &str = "Some comments hold a conversation; when the last reply is a question to\n\
 you, answer it instead of changing the code.";
 
+/// What the export of one change asks. The same on the change of a
+/// colleague: the reader decides whether to fix it.
+const ASK_CHANGE: &str = "I reviewed this commit and left the comments below. Please address them.";
+
+/// What the export of a series asks.
+const ASK_SERIES: &str = "I reviewed this series and left the comments below. Please address them.";
+
 /// The review of one change.
 pub async fn change(session: &Session, key: &str) -> Result<String> {
     let mut out = String::new();
@@ -32,7 +39,7 @@ pub async fn change(session: &Session, key: &str) -> Result<String> {
 
     let _ = writeln!(out, "## Review: {}, {}", place(session).await, head.what());
     let _ = writeln!(out);
-    let _ = writeln!(out, "{}", head.ask());
+    let _ = writeln!(out, "{ASK_CHANGE}");
     if !head.comments.is_empty() {
         let _ = writeln!(out, "{RULE}");
     }
@@ -92,20 +99,7 @@ pub async fn series(session: &Session) -> Result<String> {
         heads.len()
     );
     let _ = writeln!(out);
-    // A series of one kind asks once. A mixed one asks under each heading.
-    let mixed = heads.iter().any(|h| h.own) && heads.iter().any(|h| !h.own);
-    let _ = writeln!(
-        out,
-        "{}",
-        match (mixed, heads[0].own) {
-            (true, _) => "I left the comments below on this series.",
-            (false, true) =>
-                "I reviewed this series and left the comments below. Please address them.",
-            (false, false) =>
-                "I am reviewing this series and left the comments below. Help me review it:\n\
-                 answer each comment, and do not change the code.",
-        }
-    );
+    let _ = writeln!(out, "{ASK_SERIES}");
     let _ = writeln!(out, "{RULE}");
 
     if heads.iter().any(Head::talks) {
@@ -117,10 +111,6 @@ pub async fn series(session: &Session) -> Result<String> {
     for head in &heads {
         let _ = writeln!(out);
         let _ = writeln!(out, "### {} — {}", head.name(), head.subject);
-        if mixed {
-            let _ = writeln!(out);
-            let _ = writeln!(out, "{}", head.ask_in_series());
-        }
         out.push_str(&body(session, head).await);
     }
     Ok(out)
@@ -147,10 +137,8 @@ struct Head {
     /// What Gerrit says of each thread of Gerrit among the comments, by the
     /// id the export gives it, `gerrit:<id>`.
     gerrit: std::collections::HashMap<String, FromGerrit>,
-    /// False on the change of a colleague, which the reader does not amend.
-    /// See section 5.9 of the design.
+    /// False on the change of a colleague. See section 5.9 of the design.
     own: bool,
-    author: String,
 }
 
 /// A thread of Gerrit in the export: who opened it, on which patch set,
@@ -166,31 +154,6 @@ struct FromGerrit {
 const REVIEWERS: &str = "Some comments come from reviewers on Gerrit, and name them.";
 
 impl Head {
-    /// What the opening of the export of one change asks.
-    fn ask(&self) -> String {
-        match self.own {
-            true => "I reviewed this commit and left the comments below. Please address them."
-                .to_owned(),
-            false => format!(
-                "I am reviewing this change by {} and left the comments below. Help me\n\
-                 review it: answer each comment, and do not change the code.",
-                self.author
-            ),
-        }
-    }
-
-    /// What a change asks under its heading, in a series of both kinds.
-    fn ask_in_series(&self) -> String {
-        match self.own {
-            true => "This change is mine. Please address these comments.".to_owned(),
-            false => format!(
-                "This change is by {}. Help me review it: answer each comment, and do\n\
-                 not change the code.",
-                self.author
-            ),
-        }
-    }
-
     /// What the opening line calls the thing being reviewed.
     fn what(&self) -> String {
         match self.worktree {
@@ -235,7 +198,6 @@ async fn header(session: &Session, key: &str) -> Result<Head> {
     let summary = session.series.changes.iter().find(|c| c.key == key);
     let subject = summary.map(|c| c.subject.clone()).unwrap_or_default();
     let own = summary.is_none_or(|c| c.own);
-    let author = summary.map(|c| c.author.clone()).unwrap_or_default();
 
     let file = session.comments(key, &subject)?;
     let sets = session.patch_sets(key).await.unwrap_or_default();
@@ -366,7 +328,6 @@ async fn header(session: &Session, key: &str) -> Result<Head> {
         worktree,
         gerrit,
         own,
-        author,
     })
 }
 
@@ -1021,7 +982,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_change_of_a_colleague_asks_for_help_and_no_fix() {
+    async fn the_change_of_a_colleague_asks_for_a_fix() {
         let repo = mixed().await;
         let session = mixed_session(&repo).await;
         session
@@ -1030,14 +991,8 @@ mod tests {
             .unwrap();
 
         let text = change(&session, "Itheirs").await.unwrap();
-        assert!(
-            text.contains(
-                "I am reviewing this change by Other Person and left the comments below. Help me\n\
-                 review it: answer each comment, and do not change the code."
-            ),
-            "{text}"
-        );
-        assert!(!text.contains("Please address"), "{text}");
+        assert!(text.contains(ASK_CHANGE), "{text}");
+        assert!(!text.contains("do not change the code"), "{text}");
 
         let json = json(&session, None).await.unwrap();
         assert_eq!(json["changes"][0]["own"], false, "{json}");
@@ -1067,7 +1022,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_series_of_both_kinds_asks_under_each_heading() {
+    async fn a_series_of_both_kinds_asks_once_for_a_fix() {
         let repo = mixed().await;
         let session = mixed_session(&repo).await;
         for key in ["Imine", "Itheirs"] {
@@ -1078,15 +1033,8 @@ mod tests {
         }
 
         let text = series(&session).await.unwrap();
-        assert!(
-            text.contains("I left the comments below on this series."),
-            "{text}"
-        );
-        let mine = text.find("This change is mine. Please address these comments.");
-        let theirs = text.find("This change is by Other Person. Help me review it");
-        assert!(mine.is_some() && theirs.is_some(), "{text}");
-        // Oldest first: the change of the reader comes before the other.
-        assert!(mine < theirs, "{text}");
+        assert_eq!(text.matches(ASK_SERIES).count(), 1, "{text}");
+        assert!(!text.contains("Help me"), "{text}");
 
         let json = json(&session, None).await.unwrap();
         assert_eq!(json["changes"][0]["own"], true, "{json}");
