@@ -12,6 +12,69 @@ Changes that wait for a release are not written here. Each one is a file under
 
 <!-- The release script writes new versions under this line. -->
 
+## [0.21.0]
+
+### Added
+
+- **Mode changes** — a file whose mode changed shows the old and the new mode,
+  such as "Mode changed from 100644 to 100755 (executable)", as on Gerrit.
+- **Change info** — the change page shows what Gerrit knows of the change: its
+  number, status, owner, repository and branch, topic, and the count of its
+  remarks.
+- **Gerrit-like layout** — set Layout to Gerrit-like in Preferences. The page
+  follows the change page and the diff page of Gerrit. The change page holds
+  the Change Info, the commit message, the relation chain, and two tabs: Files
+  and Comments. A click on a file row opens its diff under the row, a click on
+  its name opens the page of the file, with Prev, Up and Next. The Comments
+  tab lists every thread, unresolved or all. The classic layout stays the
+  default.
+- **Carried Gerrit threads** — an unresolved thread of an older patch set
+  shows on the newer one, marked "From patch set N", as Gerrit ports it.
+  This needs REST: over ssh no thread has a state.
+- **Gerrit remark counts** — each patch set and each file show how many
+  remarks Gerrit holds on them. If an older patch set holds remarks and the
+  version on the screen holds none, the patch set bar offers to compare them.
+- **ssh note** — the change info says when the Gerrit remarks came over ssh,
+  and that `gerrit.auth.command` reads them over REST with their side, range
+  and state.
+- **A rendered pane of any width** — drag the bar between the diff and the
+  rendered file to give either one more room. The browser keeps the width.
+- **Whitespace levels** — "Ignore whitespace" takes none, at the end of a
+  line, or all, as Gerrit's levels do. A configuration that says `true` or
+  `false` still reads.
+- **Whitespace marks** — a tab shows as `»`, and the spaces at the end of an
+  added line show in red, as on Gerrit. "Show tabs and trailing whitespace"
+  in the preferences turns them off.
+
+### Changed
+
+- Fix this change, Fix the series and the export now work on the change of a
+  colleague. You decide whether to amend it or to send remarks to Gerrit, so
+  you can take over the series of a colleague.
+- The Gerrit counts are counts of threads, split into unresolved and resolved,
+  as Gerrit shows them. Over ssh, which gives no state, they stay counts of
+  comments.
+- "File X of N" counts every file, a binary one included, and a line without
+  a final newline says "No newline at end of right file.", as on Gerrit.
+- A change is yours when its committer email is your `user.email`, no longer
+  its author email. Once you rebase the series of a colleague, its changes are
+  yours, and the agent no longer stages its remarks for Gerrit without a
+  request.
+- A patch set that Gerrit knows is called `Patchset N`, as Gerrit calls it.
+- The word under the pointer lights after the pointer rests on it for 200 ms,
+  and stays lit when the pointer leaves the code, so you can scroll to its
+  other places, as in Gerrit. A click clears it.
+- A tab is 8 columns wide by default, as in Gerrit and in the terminal. A
+  width set in the preferences stays as it is.
+
+### Fixed
+
+- A Gerrit remark on a range marks the characters it covers, and its card
+  stands under the last line of the range, as on Gerrit.
+- `qreview migrate --from <old>` works again after the next version of `<old>`
+  was dropped. The new commit follows the dropped one, which stays a patch set,
+  as on Gerrit.
+
 ## [0.20.0]
 
 ### Added
