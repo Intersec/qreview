@@ -58,7 +58,7 @@ describe('the change info', () => {
   it('counts the remarks of every version, and names where they are', () => {
     const text = mount(ChangeInfo, { props: { gerrit: GERRIT, sets: sets(2, 0, 1) } }).text();
 
-    expect(text).toContain('3 on Gerrit, on Patchset 1, Patchset 3');
+    expect(text).toContain('3 comments on Gerrit, on Patchset 1, Patchset 3');
   });
 
   it('shows nothing for a change the server does not know', () => {
@@ -74,7 +74,7 @@ describe('the box of the change page', () => {
 
     expect(text).toContain('Change Info');
     expect(text).toContain('12321');
-    expect(text).toContain('3 on Gerrit, on Patchset 1, Patchset 3');
+    expect(text).toContain('3 comments on Gerrit, on Patchset 1, Patchset 3');
     expect(text).toContain('aaaaaaaaaaaa');
   });
 

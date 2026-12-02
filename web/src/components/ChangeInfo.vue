@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { ChangeSummary, GerritChange, PatchSet } from '@/api/types';
+import { remarkCount } from '@/remarks';
 
 const props = defineProps<{
   /// The change on the server. Without one, the line of the classic layout
@@ -26,8 +27,8 @@ const status = computed(() => {
   return STATUS[raw] ?? raw;
 });
 
-/// The remarks of the change, every version together, as Gerrit counts them.
-const posted = computed(() => props.sets.reduce((sum, set) => sum + (set.posted ?? 0), 0));
+/// The threads of the change, every version together, as Gerrit counts them.
+const posted = computed(() => remarkCount(props.sets));
 
 /// Where those remarks are, so the reader knows which version to open.
 const where = computed(() =>
@@ -66,7 +67,7 @@ const where = computed(() =>
         </div>
         <div>
           <dt>Comments</dt>
-          <dd v-if="posted > 0">{{ posted }} on Gerrit, on {{ where }}</dd>
+          <dd v-if="posted">{{ posted }} on Gerrit, on {{ where }}</dd>
           <dd v-else class="quiet">none on Gerrit</dd>
         </div>
       </template>

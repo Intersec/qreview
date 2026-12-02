@@ -649,7 +649,8 @@ type PatchSet = {
   origin: 'local' | 'prev' | 'gerrit';
   createdAt: string;       // ISO 8601
   gerritRef?: string;      // refs/changes/NN/CCCC/P
-  posted: number;          // the remarks Gerrit holds on this version, 0 when it has none
+  posted: number;          // the threads Gerrit holds on this version, 0 when it has none
+  unresolved?: number;     // those that wait. Absent over ssh, which gives no state
 };
 
 type FileDiff = {
@@ -1466,6 +1467,8 @@ GET /a/changes/myproject~12321/drafts      # the drafts of the reader
 The drafts are not shown as remarks of Gerrit. A draft that qreview sent is a remark of the store, and its id says whether Gerrit still holds it as a draft (section 5.8).
 
 Each comment carries an `id`, `in_reply_to`, `unresolved`, a side, a line or a range, a patch set, an author and a date. The table of what the ssh answer misses (section 6.3) no longer applies. The placement rules of section 6.3 still hold: a remark shows on the version it was posted on.
+
+**Each patch set counts its threads**, as Gerrit counts them: `posted` is the number of threads that open on it, and `unresolved` the number of those that wait. Over ssh, each remark counts as a thread, and `unresolved` is absent.
 
 **A thread of Gerrit** is a comment and the comments that reply to it, through `in_reply_to`. It is unresolved when its last comment is unresolved, the rule of Gerrit.
 

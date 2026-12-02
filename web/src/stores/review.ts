@@ -19,6 +19,7 @@ import {
 } from '@/diff/threads';
 import { isCurrent, open, rounds, toHandle } from '@/diff/versions';
 import type { Place } from '@/place';
+import { threadsByFile } from '@/remarks';
 import type {
   AgentTask,
   Anchor,
@@ -284,14 +285,8 @@ export const useReview = defineStore('review', () => {
     return counts;
   });
 
-  /// How many Gerrit remarks sit in each file of the versions on the screen.
-  const postedInFile = computed(() => {
-    const counts = new Map<string, number>();
-    for (const remark of posted.value.comments) {
-      counts.set(remark.file, (counts.get(remark.file) ?? 0) + 1);
-    }
-    return counts;
-  });
+  /// How many Gerrit threads sit in each file of the versions on the screen.
+  const postedInFile = computed(() => threadsByFile(posted.value.comments));
 
   const countOf = computed(() => {
     const counts = new Map<string, number>();

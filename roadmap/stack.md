@@ -1503,3 +1503,30 @@ The panel writes `ui.layout` to `config.json`, as it writes `ui.diff`. A release
 - **A button that folds the change page away over the diff.** It gives the diff the window, but not a page of its own: no file picker, no Back, no Up. The page of one file does what Gerrit does.
 - **A file of its own, such as `layout.json`, or a lenient `config-experimental.json`.** An older release could read `config.json` again. But each needs its own reader, and the second one makes an exception to the rule that a key nobody knows is refused. The cost falls only on a user who runs two versions at the same time.
 - **The browser storage, as for `qreview.side`.** The choice would follow the browser, not the user, and the panel would save one preference unlike the others.
+
+## 2026-12-02 — The diff and the patch sets follow Gerrit
+
+A reader who comes from Gerrit compares what qreview shows with what Gerrit shows. A side-by-side probe against a local Gerrit 3.14 found twelve differences in the diff and in the patch sets.
+
+**Decision.** qreview follows Gerrit on these points:
+
+- **Threads are counted, by state.** Each patch set gives `posted`, its threads, and `unresolved`, those that wait. Over ssh, which links no reply and gives no state, each remark counts as a thread and `unresolved` is absent.
+- **An unresolved thread is carried to the newer patch sets**, as Gerrit ports it, with `ported: true` on the remark. Over ssh nothing is carried, because no thread has a state.
+- **A remark on a range marks its characters**, and its card stands under the last line.
+- **A change of mode is shown**, with the old and the new mode.
+- **Whitespace:** the tab width is 8 by default, trailing whitespace and tabs are marked, and the reader can ignore trailing whitespace only.
+- **The words** of a few messages follow Gerrit.
+
+Over ssh, a remark keeps its place on the new side. Without REST, qreview cannot know the side, and the new side is the right one more often. The Gerrit status says what REST adds, so the reader knows why.
+
+**Kept as qreview does it:**
+
+- **Words, not characters, are marked in a changed line.**
+- **Copies are detected.** Gerrit shows a copy as a new file.
+- **A file that the rebase changed shows the lines of the rebase** between two patch sets, in their colors. Gerrit shows no diff there.
+- **No `/COMMIT_MSG` header.** The change info already says who and when.
+- **A change is marked reviewed, not each file.**
+
+**Rejected: Gerrit's `LEADING_AND_TRAILING` whitespace level.** git has no option for it, and qreview must agree with git in the terminal, `diff.algorithm` included.
+
+Nothing in the storage format or the export moves.

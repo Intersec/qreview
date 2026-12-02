@@ -37,10 +37,15 @@ pub struct PatchSet {
     pub gerrit_ref: Option<String>,
     /// False when the commit is not in this clone yet. Fetch it first.
     pub available: bool,
-    /// How many remarks Gerrit holds on this version. Zero for a version
-    /// the server never saw.
+    /// How many threads Gerrit holds on this version, as Gerrit counts
+    /// them. Zero for a version the server never saw. Over ssh, which links
+    /// no reply, each remark counts as a thread.
     #[serde(default)]
     pub posted: usize,
+    /// How many of those threads wait for an answer. Absent over ssh, which
+    /// gives no state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unresolved: Option<usize>,
 }
 
 /// The patch sets of a change: the older versions, then the local commit.
@@ -113,6 +118,7 @@ fn entry(info: CommitInfo, origin: Origin, gerrit_ref: Option<String>) -> PatchS
         gerrit_ref,
         available: true,
         posted: 0,
+        unresolved: None,
     }
 }
 
@@ -147,6 +153,7 @@ pub fn merge_gerrit(local: Vec<PatchSet>, remote: &[crate::gerrit::PatchSet]) ->
             gerrit_ref: Some(set.git_ref.clone()),
             available: false,
             posted: set.comments.len(),
+            unresolved: None,
         })
         .collect();
 
@@ -160,6 +167,7 @@ pub fn merge_gerrit(local: Vec<PatchSet>, remote: &[crate::gerrit::PatchSet]) ->
                 set.number = known.number;
                 set.gerrit_ref = known.gerrit_ref.clone();
                 set.posted = known.posted;
+                set.unresolved = known.unresolved;
                 *known = set;
             }
             None => {
@@ -188,6 +196,28 @@ pub fn same_base(a: &PatchSet, b: &PatchSet) -> bool {
     match (&a.parent, &b.parent) {
         (Some(one), Some(two)) => one == two,
         _ => false,
+    }
+}
+
+/// Count the threads of each version from the answer of REST, which links
+/// the replies and gives the state.
+///
+/// A thread belongs to the version of the comment that opens it, as on
+/// Gerrit. A reply on a later version does not move it.
+pub fn count_threads(sets: &mut [PatchSet], comments: &[crate::gerrit::threads::RestComment]) {
+    use crate::gerrit::threads;
+
+    let roots = threads::roots(comments);
+    let waiting = threads::unresolved(comments);
+    let openers: Vec<&threads::RestComment> = comments
+        .iter()
+        .filter(|comment| roots[&comment.id] == comment.id)
+        .collect();
+
+    for set in sets.iter_mut().filter(|set| set.gerrit_ref.is_some()) {
+        let mine = || openers.iter().filter(|c| c.patch_set == set.number);
+        set.posted = mine().count();
+        set.unresolved = Some(mine().filter(|c| waiting.contains(&c.id)).count());
     }
 }
 
@@ -310,6 +340,7 @@ mod tests {
             gerrit_ref: None,
             available: true,
             posted: 0,
+            unresolved: None,
         }];
 
         let merged = merge_gerrit(local, &[remote(1, "aaa"), remote(2, "bbb")]);
@@ -336,6 +367,7 @@ mod tests {
             gerrit_ref: None,
             available: true,
             posted: 0,
+            unresolved: None,
         }];
         let remark = crate::gerrit::InlineComment {
             file: "src/net.c".to_owned(),
@@ -354,6 +386,37 @@ mod tests {
         assert_eq!(counts, [2, 1]);
     }
 
+    /// Gerrit counts threads, not comments, and splits them by state.
+    #[test]
+    fn rest_counts_the_threads_of_each_version_and_those_that_wait() {
+        use crate::gerrit::threads::RestComment;
+
+        let comment =
+            |id: &str, patch_set, reply: Option<&str>, unresolved, updated: &str| RestComment {
+                id: id.to_owned(),
+                patch_set,
+                in_reply_to: reply.map(str::to_owned),
+                unresolved: Some(unresolved),
+                updated: updated.to_owned(),
+                ..RestComment::default()
+            };
+        let comments = [
+            // Asked on 1, answered and resolved on 2: one resolved thread of 1.
+            comment("a", 1, None, true, "1"),
+            comment("b", 2, Some("a"), false, "2"),
+            // A thread of 1 that waits.
+            comment("c", 1, None, true, "3"),
+            // A thread of 2 that waits.
+            comment("d", 2, None, true, "4"),
+        ];
+        let mut sets = merge_gerrit(Vec::new(), &[remote(1, "aaa"), remote(2, "bbb")]);
+
+        count_threads(&mut sets, &comments);
+
+        let counts: Vec<_> = sets.iter().map(|s| (s.posted, s.unresolved)).collect();
+        assert_eq!(counts, [(2, Some(1)), (1, Some(1))]);
+    }
+
     #[test]
     fn a_local_commit_that_gerrit_has_keeps_its_number() {
         let local = vec![PatchSet {
@@ -366,6 +429,7 @@ mod tests {
             gerrit_ref: None,
             available: true,
             posted: 0,
+            unresolved: None,
         }];
 
         let merged = merge_gerrit(local, &[remote(1, "aaa"), remote(2, "bbb")]);
@@ -399,6 +463,7 @@ mod tests {
             gerrit_ref: None,
             available: true,
             posted: 0,
+            unresolved: None,
         }
     }
 
@@ -467,6 +532,7 @@ mod tests {
             gerrit_ref: None,
             available: true,
             posted: 0,
+            unresolved: None,
         }];
 
         assert_eq!(merge_gerrit(local.clone(), &[]), local);
