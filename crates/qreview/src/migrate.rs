@@ -41,6 +41,10 @@ pub struct Blocked {
 pub struct Outcome {
     pub from: String,
     pub to: String,
+    /// The last version of the chain of `from`, which `to` now follows.
+    /// Absent when `from` had no next version.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
     /// The change the threads were kept under before the move.
     pub from_key: String,
     /// The change the threads now belong to.
@@ -83,44 +87,57 @@ pub async fn run(session: &mut Session, request: Request) -> Result<Outcome> {
             )
         })?;
 
-    let old_info = commit::info(&session.git, &from).await?;
     let new_info = commit::info(&session.git, &to).await?;
-    if let (Some(old), Some(new)) = (old_info.change_id(), new_info.change_id())
-        && old != new
-    {
-        bail!(
-            "{} carries the Change-Id {old} and {} carries {new}: they are two changes",
-            short(&from),
-            short(&to)
-        );
+    let old_info = commit::info(&session.git, &from).await?;
+    // A dropped next version stays a patch set: Gerrit never removes one,
+    // and adds the new one after the last.
+    let lock = session.store.lock()?;
+    let last = last_version(session, &from, &to);
+    drop(lock);
+    let last_info = if last == from {
+        old_info.clone()
+    } else {
+        commit::info(&session.git, &last).await?
+    };
+    for (sha, info) in [(&from, &old_info), (&last, &last_info)] {
+        if let (Some(old), Some(new)) = (info.change_id(), new_info.change_id())
+            && old != new
+        {
+            bail!(
+                "{} carries the Change-Id {old} and {} carries {new}: they are two changes",
+                short(sha),
+                short(&to)
+            );
+        }
     }
 
     let lock = session.store.lock()?;
-    let old_version = session.store.version(&from).unwrap_or_default();
+    let last_version = session.store.version(&last).unwrap_or_default();
     let new_version = session.store.version(&to).unwrap_or_default();
-    if let Some(next) = old_version.next_version.as_deref()
+    // Another migration may have linked the chain since it was walked.
+    if let Some(next) = last_version.next_version.as_deref()
         && next != to
     {
         bail!(
-            "{} is already the previous version of {}. One commit has one next version",
-            short(&from),
+            "Run the migration again: {} got the next version {} meanwhile",
+            short(&last),
             short(next)
         );
     }
 
     let now = now();
     session.store.save_version(
-        &from,
+        &last,
         &Version {
             next_version: Some(to.clone()),
             declared_at: now.clone(),
-            ..old_version
+            ..last_version
         },
     )?;
     session.store.save_version(
         &to,
         &Version {
-            previous_version: Some(from.clone()),
+            previous_version: Some(last.clone()),
             declared_at: now.clone(),
             ..new_version
         },
@@ -128,7 +145,11 @@ pub async fn run(session: &mut Session, request: Request) -> Result<Outcome> {
     drop(lock);
     session.link_versions().await;
 
-    let moved = move_threads(session, &from, &to, &old_info.key(), &key, &now).await?;
+    let mut moved = move_threads(session, &last, &to, &last_info.key(), &key, &now).await?;
+    if last != from {
+        // The threads written on `from` after its next version was dropped.
+        moved.extend(move_threads(session, &from, &to, &old_info.key(), &key, &now).await?);
+    }
 
     let mut replies = Vec::new();
     for id in &request.done {
@@ -142,12 +163,29 @@ pub async fn run(session: &mut Session, request: Request) -> Result<Outcome> {
 
     Ok(Outcome {
         from_key: old_info.key(),
+        after: (last != from).then_some(last),
         from,
         to,
         key,
         moved,
         replies,
     })
+}
+
+/// The last version of the chain that starts at `from`: the commit that
+/// `to` follows. A chain that already reaches `to` stops before it, so a
+/// migration run twice links the same two commits.
+fn last_version(session: &Session, from: &str, to: &str) -> String {
+    let mut at = from.to_owned();
+    let mut seen = std::collections::HashSet::from([at.clone()]);
+    while let Some(next) = session.store.version(&at).and_then(|v| v.next_version) {
+        // A loop in the store must not hang the migration.
+        if next == to || !seen.insert(next.clone()) {
+            break;
+        }
+        at = next;
+    }
+    at
 }
 
 /// Move every thread of `from` to the key of `to`, each remark on its new
@@ -689,16 +727,56 @@ mod tests {
         assert_eq!(mapped[3], None, "a deleted file has no place left");
     }
 
+    /// Issue #57. The reader dropped the next version and amended the old
+    /// commit again. Gerrit keeps every patch set and adds the new one after
+    /// the last, so the new version follows the dropped one.
     #[tokio::test]
-    async fn a_second_next_version_is_refused() {
+    async fn a_new_version_follows_the_last_version_of_the_chain() {
         let (repo, mut session, old, _) = two_versions().await;
-        amend(&repo, "a.c", "one\ntwo\n3\n", "work: a change").await;
+        let dropped = amend(&repo, "a.c", "one\ntwo\n3\n", "work: a change").await;
         run(&mut session, request(&old)).await.unwrap();
-        amend(&repo, "a.c", "one\ntwo\n4\n", "work: a change").await;
+        repo.git(&["reset", "-q", "--hard", &old]).await;
+        session.refresh().await.unwrap();
+        session
+            .add_comment(&format!("sha-{old}"), remark("a.c", 1, "one too"))
+            .await
+            .unwrap();
+        let new = amend(&repo, "a.c", "zero\none\ntwo\nthree\n", "work: a change").await;
 
-        let error = run(&mut session, request(&old)).await.unwrap_err();
+        let outcome = run(&mut session, request(&old)).await.unwrap();
 
-        assert!(error.to_string().contains("one next version"), "{error}");
+        assert_eq!(outcome.from, old);
+        assert_eq!(outcome.after.as_deref(), Some(dropped.as_str()));
+        let version = |sha: &str| session.store.version(sha).unwrap();
+        assert_eq!(
+            version(&old).next_version.as_deref(),
+            Some(dropped.as_str())
+        );
+        assert_eq!(
+            version(&dropped).next_version.as_deref(),
+            Some(new.as_str())
+        );
+        assert_eq!(
+            version(&new).previous_version.as_deref(),
+            Some(dropped.as_str())
+        );
+
+        let sets = session.patch_sets(&outcome.key).await.unwrap();
+        let commits: Vec<_> = sets.iter().map(|s| s.commit.as_str()).collect();
+        assert_eq!(commits, [old.as_str(), dropped.as_str(), new.as_str()]);
+
+        // The thread that went to the dropped version goes on, and the one
+        // written on the old commit since comes along.
+        let file = session.store.load(&outcome.key, "").unwrap();
+        let by_body = |body: &str| file.comments.iter().find(|c| c.body == body).unwrap();
+        let went_on = by_body("three is wrong");
+        assert_eq!(went_on.commit, new);
+        let path: Vec<_> = went_on.moves.iter().map(|m| m.commit.as_str()).collect();
+        assert_eq!(path, [old.as_str(), dropped.as_str()]);
+        let came_along = by_body("one too");
+        assert_eq!(came_along.commit, new);
+        assert_eq!(came_along.anchor.as_ref().unwrap().start_line, Some(2));
+        assert_eq!(came_along.moves.len(), 1);
     }
 
     #[tokio::test]
