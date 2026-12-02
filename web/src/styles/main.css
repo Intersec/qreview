@@ -439,6 +439,7 @@ table.code.nowrap .blame {
 .no-newline {
   margin-left: 6px;
   color: var(--ink-faint);
+  font-style: italic;
 }
 
 tr.context-bar td {

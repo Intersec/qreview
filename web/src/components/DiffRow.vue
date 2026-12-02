@@ -47,6 +47,11 @@ const parts = computed(() =>
 
 const kind = computed(() => props.row?.kind ?? 'empty');
 
+/// The words of Gerrit, which name the version as the column it stands in.
+const noNewline = computed(
+  () => `No newline at end of ${owner.value?.side === 'old' ? 'left' : 'right'} file.`,
+);
+
 // The old column speaks of the version before the change. A context line
 // stands in both, so the hint says which one the click writes about.
 const hint = computed(() =>
@@ -113,9 +118,7 @@ const owner = computed(() => {
         >{{ seg.text }}</span
       >
       <span v-if="row.text === ''">&#8203;</span>
-      <span v-if="row.noNewline" class="no-newline" title="no newline at the end of the file"
-        >↵?</span
-      >
+      <span v-if="row.noNewline" class="no-newline">{{ noNewline }}</span>
     </template>
     <slot />
   </td>
