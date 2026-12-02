@@ -593,20 +593,23 @@ tr.talk td {
 /*
  * The rendered file stands beside the diff. The diff pane scrolls as a
  * whole, so the rendered pane is held under the file bar and scrolls on its
- * own; the diff moves it to the part it shows.
+ * own; the diff moves it to the part it shows. The bar between them is held
+ * the same way, or it would be as tall as the diff. The interface sets the
+ * columns, from the width the reader dragged.
  */
 .diff-body.beside {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 44%);
   align-items: start;
 }
 .diff-main {
   min-width: 0;
 }
+.rendered-split,
 .rendered-pane {
   position: sticky;
+}
+.rendered-pane {
   overflow-y: auto;
-  border-left: 1px solid var(--edge);
   background: var(--page);
 }
 

@@ -270,3 +270,31 @@ test('the diff wraps its long lines while the pane is open', async ({ page }) =>
   await page.getByRole('button', { name: 'Hide rendered' }).click();
   await expect(table).toHaveClass(/nowrap/);
 });
+
+test('the rendered pane is dragged wide, and the width is kept', async ({ page }) => {
+  const show = async () => {
+    await openChange(page, /docs: write a guide/);
+    await openFile(page, 'guide.md');
+    await page.getByRole('button', { name: 'Show rendered' }).click();
+    await expect(pane.locator('h1')).toHaveText('The guide');
+  };
+  const pane = page.getByRole('complementary', { name: 'The file, rendered' });
+  const bar = page.getByRole('separator', { name: 'Make the rendered file wider or narrower' });
+  await show();
+  const was = (await pane.boundingBox())!.width;
+
+  // As far left as it goes: the pane takes the room, and the diff keeps a
+  // floor, so it still has rows to follow.
+  const box = (await bar.boundingBox())!;
+  await page.mouse.move(box.x + 3, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(0, box.y + box.height / 2, { steps: 6 });
+  await page.mouse.up();
+  const wide = (await pane.boundingBox())!.width;
+  expect(wide).toBeGreaterThan(was + 100);
+  expect((await page.locator('.diff-main').boundingBox())!.width).toBeGreaterThanOrEqual(119);
+
+  await page.reload();
+  await show();
+  expect((await pane.boundingBox())!.width).toBeCloseTo(wide, -1);
+});

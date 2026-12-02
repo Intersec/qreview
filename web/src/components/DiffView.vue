@@ -7,6 +7,7 @@ import CommentCard from './CommentCard.vue';
 import ContextBar from './ContextBar.vue';
 import CommentCell from './CommentCell.vue';
 import DiffRow from './DiffRow.vue';
+import PaneSplit from './PaneSplit.vue';
 import PostedCard from './PostedCard.vue';
 import RenderedView from './RenderedView.vue';
 import { commitsOn, type BlameLine, type BlameTarget } from '@/diff/blame';
@@ -244,6 +245,31 @@ const beside = computed(() => rendered.value && props.diff.rendered === true);
 /// Beside the pane, the diff has half the width. A table as wide as its
 /// longest line would push the bar of a gap under the pane.
 const wraps = computed(() => props.wrap || beside.value);
+
+/// The share of the width the rendered pane takes. The browser keeps it, as
+/// it keeps the width of the series pane. A share, not pixels, so it holds
+/// when the window or the series pane changes width.
+const RENDERED_MIN = 240;
+const DIFF_MIN = 120;
+const RENDERED_SPLIT = 6;
+const renderedShare = ref(Number(localStorage.getItem('qreview.rendered.share')) || 0.44);
+const body = ref<HTMLElement | null>(null);
+
+/// The bar moves right, so the pane loses what it moved. The diff keeps a
+/// floor, so a pane pushed to the left edge still has a diff to follow.
+function widenRendered(by: number) {
+  const width = body.value?.clientWidth ?? 0;
+  if (width === 0) {
+    return;
+  }
+  const room = Math.max(RENDERED_MIN, width - DIFF_MIN - RENDERED_SPLIT);
+  const now = Math.min(Math.max(renderedShare.value * width - by, RENDERED_MIN), room);
+  renderedShare.value = now / width;
+}
+
+function keepRenderedShare() {
+  localStorage.setItem('qreview.rendered.share', renderedShare.value.toFixed(4));
+}
 
 const pane = ref<HTMLElement | null>(null);
 const bar = ref<HTMLElement | null>(null);
@@ -1505,7 +1531,18 @@ function toggle(row: Row | null, column: Side) {
       </span>
     </header>
 
-    <div class="diff-body" :class="{ beside }">
+    <div
+      ref="body"
+      class="diff-body"
+      :class="{ beside }"
+      :style="
+        beside
+          ? {
+              gridTemplateColumns: `minmax(0, 1fr) ${RENDERED_SPLIT}px ${(renderedShare * 100).toFixed(2)}%`,
+            }
+          : undefined
+      "
+    >
       <div class="diff-main">
         <!-- A file with no diff still carries its remarks. -->
         <section
@@ -2031,6 +2068,16 @@ function toggle(row: Row | null, column: Side) {
           </table>
         </div>
       </div>
+
+      <PaneSplit
+        v-if="beside"
+        direction="vertical"
+        label="Make the rendered file wider or narrower"
+        class="rendered-split"
+        :style="{ top: `${paneTop}px`, height: `${paneHeight}px` }"
+        @move="widenRendered"
+        @done="keepRenderedShare"
+      />
 
       <RenderedView
         v-if="beside"
