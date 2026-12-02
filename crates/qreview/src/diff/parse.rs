@@ -179,6 +179,7 @@ impl Builder {
                 tokens: Vec::new(),
                 words: Vec::new(),
                 rebase: false,
+                trailing: (kind == RowKind::Add).then(|| trailing(text)).flatten(),
             });
         }
     }
@@ -210,6 +211,12 @@ impl Builder {
             hunks: self.hunks,
         }
     }
+}
+
+/// Where the whitespace at the end of a line starts, if it ends with some.
+fn trailing(text: &str) -> Option<usize> {
+    let kept = text.trim_end_matches([' ', '\t']).len();
+    (kept < text.len()).then_some(kept)
 }
 
 /// `a/old b/new`, with either side possibly quoted.

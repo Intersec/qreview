@@ -16,6 +16,18 @@ test.beforeEach(async ({ page }) => {
   await page.goto(server.url);
 });
 
+// Before the switch below, which hides the file.
+test('a tab and the spaces at the end of an added line are marked', async ({ page }) => {
+  await openChange(page, /long: touch two places/);
+  await openFile(page, 'spacing.c');
+
+  const added = page.locator('td.code-cell[data-kind="add"]');
+  await expect(added.locator('.ws-tab')).toHaveCount(1);
+  await expect(added.locator('.ws-error')).toHaveText('  ');
+  // A copy of the code keeps the tab: the mark is no text of the row.
+  await expect(added.locator('.ws-tab')).toHaveText('\t');
+});
+
 test('ignoring whitespace drops the file that is only spacing', async ({ page }) => {
   await openChange(page, /long: touch two places/);
 

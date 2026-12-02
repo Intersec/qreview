@@ -29,6 +29,10 @@ export interface Segment {
   marked: boolean;
   /** True when the piece is the word the pointer is on. */
   same: boolean;
+  /** True when the piece is one tab, which the page marks with `»`. */
+  tab: boolean;
+  /** True when the piece is whitespace at the end of an added line. */
+  wsError: boolean;
 }
 
 /** A range of the row, in UTF-16 units, that a comment covers. */
@@ -49,13 +53,27 @@ export function segments(row: Row, mark?: Mark, hovered: Run[] = [], plain = fal
   const words = clamp(row.words ?? [], text.length);
   const marks = mark ? clamp([mark], text.length) : [];
   const same = clamp(hovered, text.length);
+  const tabs = tabsOf(text);
+  const trailing = row.trailing ?? text.length;
+  const spaces = [
+    ...tabs,
+    ...(trailing < text.length ? [{ start: trailing, end: text.length }] : []),
+  ];
 
-  if (tokens.length === 0 && words.length === 0 && marks.length === 0 && same.length === 0) {
-    return [{ text, cls: '', changed: false, marked: false, same: false }];
+  if (
+    tokens.length === 0 &&
+    words.length === 0 &&
+    marks.length === 0 &&
+    same.length === 0 &&
+    spaces.length === 0
+  ) {
+    return [
+      { text, cls: '', changed: false, marked: false, same: false, tab: false, wsError: false },
+    ];
   }
 
   const cuts = new Set<number>([0, text.length]);
-  for (const span of [...tokens, ...words, ...marks, ...same]) {
+  for (const span of [...tokens, ...words, ...marks, ...same, ...spaces]) {
     cuts.add(span.start);
     cuts.add(span.end);
   }
@@ -75,9 +93,20 @@ export function segments(row: Row, mark?: Mark, hovered: Run[] = [], plain = fal
       changed: covering(words, start) !== undefined,
       marked: covering(marks, start) !== undefined,
       same: covering(same, start) !== undefined,
+      tab: text[start] === '\t',
+      wsError: start >= trailing,
     });
   }
   return merge(out);
+}
+
+/// Each tab of the line, as a span of one unit.
+function tabsOf(text: string): Mark[] {
+  const out: Mark[] = [];
+  for (let at = text.indexOf('\t'); at !== -1; at = text.indexOf('\t', at + 1)) {
+    out.push({ start: at, end: at + 1 });
+  }
+  return out;
 }
 
 function clamp<T extends Span | WordSpan | Mark | Run>(spans: T[], length: number): T[] {
@@ -101,7 +130,11 @@ function merge(segments: Segment[]): Segment[] {
       last.cls === segment.cls &&
       last.changed === segment.changed &&
       last.marked === segment.marked &&
-      last.same === segment.same
+      last.same === segment.same &&
+      last.wsError === segment.wsError &&
+      // Each tab keeps its own mark.
+      !last.tab &&
+      !segment.tab
     ) {
       last.text += segment.text;
       continue;

@@ -99,6 +99,10 @@ for (const scheme of ['light', 'dark'] as const) {
   await useSplit(page);
   await page.screenshot({ path: join(OUT, `${scheme}-split.png`) });
 
+  // A tab and spaces at the end of an added line, marked as Gerrit marks them.
+  await openFile(page, 'spacing.c');
+  await page.screenshot({ path: join(OUT, `${scheme}-whitespace.png`) });
+
   // A file too long to paint: the gap opened puts thousands of rows on the
   // screen, so the colors go and the bar says why.
   await openChange(page, /docs: rename the document/);

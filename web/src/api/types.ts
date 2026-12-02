@@ -109,6 +109,8 @@ export interface Row {
   /// Between two patch sets, the rebase brought this row rather than the
   /// work of the change.
   rebase?: boolean;
+  /// Where the whitespace at the end of an added line starts.
+  trailing?: number;
 }
 
 export interface Hunk {
@@ -164,6 +166,8 @@ export interface DiffPrefs {
   tabWidth: number;
   fontSize: number;
   syntax: boolean;
+  /// Mark trailing whitespace on added lines, and tabs, as Gerrit does.
+  showWhitespace: boolean;
 }
 
 export interface Config {

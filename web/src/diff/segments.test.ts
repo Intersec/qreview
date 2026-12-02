@@ -20,8 +20,31 @@ function row(
 describe('segments', () => {
   it('gives one plain piece when nothing claims the row', () => {
     expect(segments(row('plain text'))).toEqual([
-      { text: 'plain text', cls: '', changed: false, marked: false, same: false },
+      {
+        text: 'plain text',
+        cls: '',
+        changed: false,
+        marked: false,
+        same: false,
+        tab: false,
+        wsError: false,
+      },
     ]);
+  });
+
+  it('cuts each tab on its own, so each one carries its mark', () => {
+    const out = segments(row('\t\tx'));
+    expect(out.map((s) => [s.text, s.tab])).toEqual([
+      ['\t', true],
+      ['\t', true],
+      ['x', false],
+    ]);
+  });
+
+  it('marks the whitespace at the end of an added line', () => {
+    const out = segments({ ...row('x = 1;  '), trailing: 6 });
+    expect(out.filter((s) => s.wsError).map((s) => s.text)).toEqual(['  ']);
+    expect(out.map((s) => s.text).join('')).toBe('x = 1;  ');
   });
 
   it('gives nothing for an empty row', () => {
@@ -35,7 +58,15 @@ describe('segments', () => {
 
   it('drops the syntax classes when the row is read plain', () => {
     expect(segments(row('int x;', [[0, 3, 'storage type']]), undefined, [], true)).toEqual([
-      { text: 'int x;', cls: '', changed: false, marked: false, same: false },
+      {
+        text: 'int x;',
+        cls: '',
+        changed: false,
+        marked: false,
+        same: false,
+        tab: false,
+        wsError: false,
+      },
     ]);
   });
 
@@ -54,6 +85,8 @@ describe('segments', () => {
       changed: false,
       marked: false,
       same: false,
+      tab: false,
+      wsError: false,
     });
     expect(out[1].cls).toBe('');
   });
@@ -99,7 +132,17 @@ describe('segments', () => {
         [3, 2, 'y'],
       ]),
     );
-    expect(out).toEqual([{ text: 'abc', cls: '', changed: false, marked: false, same: false }]);
+    expect(out).toEqual([
+      {
+        text: 'abc',
+        cls: '',
+        changed: false,
+        marked: false,
+        same: false,
+        tab: false,
+        wsError: false,
+      },
+    ]);
   });
 
   it('slices a line with an accent where the server said', () => {

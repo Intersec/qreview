@@ -765,7 +765,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="shell" :style="codeStyle">
+  <div class="shell" :class="{ 'show-ws': config?.diff.showWhitespace ?? true }" :style="codeStyle">
     <header class="top-bar">
       <button
         v-if="!gerritLike"

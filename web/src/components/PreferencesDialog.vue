@@ -13,6 +13,7 @@ const draft = reactive({
   tabWidth: props.config.diff.tabWidth,
   fontSize: props.config.diff.fontSize,
   syntax: props.config.diff.syntax,
+  showWhitespace: props.config.diff.showWhitespace,
   view: props.config.ui.diff,
   theme: props.config.ui.theme,
   layout: props.config.ui.layout,
@@ -59,7 +60,15 @@ const userThemes = computed(() => themeNames(false));
 const bundledThemes = computed(() => themeNames(true));
 
 /// The fields of the diff section, with the ones that the panel reads as text.
-const DIFF = ['context', 'wrap', 'ignoreWhitespace', 'tabWidth', 'fontSize', 'syntax'] as const;
+const DIFF = [
+  'context',
+  'wrap',
+  'ignoreWhitespace',
+  'showWhitespace',
+  'tabWidth',
+  'fontSize',
+  'syntax',
+] as const;
 const NUMBERS: readonly string[] = ['context', 'tabWidth', 'fontSize'];
 
 function save() {
@@ -145,6 +154,11 @@ function save() {
       <label class="row">
         <span>Ignore whitespace</span>
         <input v-model="draft.ignoreWhitespace" name="ignoreWhitespace" type="checkbox" />
+      </label>
+
+      <label class="row">
+        <span>Show tabs and trailing whitespace</span>
+        <input v-model="draft.showWhitespace" name="showWhitespace" type="checkbox" />
       </label>
 
       <label class="row">

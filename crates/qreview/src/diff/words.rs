@@ -119,6 +119,7 @@ mod tests {
             tokens: Vec::new(),
             words: Vec::new(),
             rebase: false,
+            trailing: None,
         }
     }
 

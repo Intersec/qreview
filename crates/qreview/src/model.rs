@@ -247,6 +247,10 @@ pub struct Row {
     /// work of the change. See `rebase.rs`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rebase: bool,
+    /// Where the whitespace at the end of an added line starts. Gerrit marks
+    /// it as an error, and so does `git diff`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trailing: Option<usize>,
 }
 
 /// A range of `Row::text` that carries a syntax class.

@@ -2220,3 +2220,18 @@ button.version:hover {
   height: 10px;
   fill: currentColor;
 }
+
+/* The marks of whitespace that Gerrit shows: a tab as `»`, and the spaces at
+   the end of an added line in red. The mark is a pseudo element, so a copy
+   of the code keeps the tab. */
+.show-ws .ws-tab {
+  position: relative;
+}
+.show-ws .ws-tab::before {
+  content: '»';
+  position: absolute;
+  color: var(--ink-faint);
+}
+.show-ws .ws-error {
+  background: var(--tok-invalid);
+}
