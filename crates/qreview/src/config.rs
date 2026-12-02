@@ -142,7 +142,8 @@ impl Default for Config {
                 context: 10,
                 wrap: false,
                 ignore_whitespace: false,
-                tab_width: 4,
+                // A tab is 8 columns in Gerrit and in the terminal.
+                tab_width: 8,
                 font_size: 12,
                 syntax: true,
             },
@@ -582,6 +583,7 @@ mod tests {
         assert_eq!(config.series.guess_max, 10);
         assert_eq!(config.series.batch_size, 5);
         assert_eq!(config.ui.diff, "unified");
+        assert_eq!(config.diff.tab_width, 8, "as in Gerrit and in the terminal");
     }
 
     #[test]
