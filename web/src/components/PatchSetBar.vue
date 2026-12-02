@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { GerritChange, PatchSet } from '@/api/types';
+import { remarkCount } from '@/remarks';
 
 const props = defineProps<{
   sets: PatchSet[];
@@ -51,7 +52,8 @@ function label(set: PatchSet): string {
   const when = set.createdAt ? set.createdAt.slice(0, 10) : '';
   const name = props.gerrit && !set.gerritRef ? 'Local' : `Patchset ${set.number}`;
   const where = set.available ? '' : ' · not fetched';
-  const remarks = set.posted ? ` · ${set.posted} ${set.posted === 1 ? 'comment' : 'comments'}` : '';
+  const count = remarkCount([set]);
+  const remarks = count ? ` · ${count}` : '';
 
   return `${name} | ${set.commit.slice(0, 7)} ${when}${where}${remarks}`;
 }
@@ -136,8 +138,8 @@ function pickTarget(value: string) {
     </span>
 
     <span v-if="elsewhere && !showing" class="elsewhere">
-      {{ elsewhere.posted }} Gerrit {{ elsewhere.posted === 1 ? 'comment is' : 'comments are' }} on
-      Patchset {{ elsewhere.number }}, and none on this version.
+      Gerrit holds {{ remarkCount([elsewhere]) }} on Patchset {{ elsewhere.number }}, and none on
+      this version.
       <button
         type="button"
         class="chip"

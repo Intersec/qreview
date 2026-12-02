@@ -53,7 +53,7 @@ describe('the remarks of another version', () => {
   it('says where they are when the version on the screen has none', () => {
     const wrapper = bar();
 
-    expect(wrapper.find('.elsewhere').text()).toContain('3 Gerrit comments are on Patchset 1');
+    expect(wrapper.find('.elsewhere').text()).toContain('Gerrit holds 3 comments on Patchset 1');
     wrapper.find('.elsewhere button').trigger('click');
     expect(wrapper.emitted('open')).toEqual([[2, 'ps:1']]);
   });

@@ -1293,6 +1293,9 @@ impl Session {
 
         if let Some(change) = self.ask_gerrit(&info).await {
             sets = patchset::merge_gerrit(sets, &change.patch_sets);
+            if let Some(found) = self.gerrit_threads(&change).await {
+                patchset::count_threads(&mut sets, &found);
+            }
         }
 
         for set in &mut sets {

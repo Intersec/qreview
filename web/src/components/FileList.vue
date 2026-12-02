@@ -81,7 +81,7 @@ defineExpose({ focusFilter: () => box.value?.focus() });
         <span
           v-if="postedInFile?.get(file.entry.path)"
           class="posted-count"
-          :title="`${postedInFile.get(file.entry.path)} Gerrit comments on the versions on the screen`"
+          :title="`${postedInFile.get(file.entry.path)} Gerrit threads on the versions on the screen`"
           ><svg viewBox="0 0 16 16" aria-hidden="true">
             <path d="M2 2h12v9H6l-3 3v-3H2z" /></svg
           >{{ postedInFile.get(file.entry.path) }}</span

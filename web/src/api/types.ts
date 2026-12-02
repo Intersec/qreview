@@ -384,8 +384,11 @@ export interface PatchSet {
   gerritRef?: string;
   /// False when the commit is not in this clone yet.
   available: boolean;
-  /// How many remarks Gerrit holds on this version.
+  /// How many threads Gerrit holds on this version. Over ssh, each remark
+  /// counts as one.
   posted: number;
+  /// How many of those threads wait for an answer. Absent over ssh.
+  unresolved?: number;
 }
 
 /** Where a comment lands in the patch set being read. */

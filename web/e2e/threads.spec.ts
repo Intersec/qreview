@@ -40,6 +40,13 @@ test('a thread on a range marks the characters it covers', async ({ page }) => {
   await expect(cell.locator('.in-range')).toHaveText('for');
 });
 
+test('the patch set counts threads by state, as Gerrit does', async ({ page }) => {
+  // ask1 and its reply are one thread. ok1 is the only resolved one.
+  await expect(page.locator('option', { hasText: 'Patchset 2' })).toContainText(
+    '3 unresolved, 1 resolved',
+  );
+});
+
 test('a resolved thread folds, and opens on a click', async ({ page }) => {
   const thread = page.locator('.posted-box', { hasText: 'Rename this function.' });
 
