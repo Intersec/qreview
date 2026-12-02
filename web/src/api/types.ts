@@ -427,6 +427,9 @@ export interface PostedComment {
   inReplyTo: string | null;
   unresolved: boolean | null;
   updated: string | null;
+  /// Posted on an older patch set, and carried to this one because its
+  /// thread still waits, as Gerrit does.
+  ported?: boolean;
 }
 
 /** A thread of Gerrit on a change, with the replies written here. */

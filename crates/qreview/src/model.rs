@@ -288,6 +288,11 @@ pub struct PostedComment {
     pub unresolved: Option<bool>,
     /// When it was written, as Gerrit says it. Absent over ssh.
     pub updated: Option<String>,
+    /// True when it was posted on an older patch set and carried to the
+    /// version on the right, because its thread still waits. Gerrit shows
+    /// such a thread with "From patchset N".
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ported: bool,
 }
 
 /// A thread of Gerrit on a change, with what qreview knows of it.

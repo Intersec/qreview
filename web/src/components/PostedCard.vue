@@ -141,7 +141,10 @@ async function toggleDone(event: Event) {
       <span v-if="stranded" class="talk-tag">no line here</span>
       <code v-if="stranded" class="was-on">{{ place }}</code>
       <span class="spacer"></span>
-      <span>patch set {{ comment.patchSet }}</span>
+      <span v-if="comment.ported" class="talk-tag talk-ported"
+        >From patch set {{ comment.patchSet }}</span
+      >
+      <span v-else>patch set {{ comment.patchSet }}</span>
     </p>
 
     <template v-if="!folded">
