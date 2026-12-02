@@ -1451,3 +1451,15 @@ The agent stages its remarks for Gerrit without a request on the change of a col
 - **A "Take over this series" switch in the page.** It needs a stored state, a new format of the store, and one more control.
 
 A known miss: when the reader clicks Rebase in the interface of Gerrit, Gerrit can make the reader the committer of the change of a colleague. The agent then stages nothing without a request on it, and the reader ticks For Gerrit.
+
+## 2026-12-02 — A new version follows the last one, as on Gerrit
+
+`qreview migrate --from <old>` refused when `<old>` already had a next version. A reader who dropped an amend and amended `<old>` again could not migrate it a second time, and nothing removed the link (issue #57).
+
+**Decision.** The new commit follows the last version of the chain that starts at `<old>`. The dropped commit stays a patch set between the two. Gerrit does the same: it never removes a patch set, and it adds a new one after the last. The threads of the last version move to the new one, and the threads written on `<old>` since move too. The answer of `migrate` gets `after`, the commit that the new one follows, only when it is not `<old>`. No flag, no new command. The storage format does not change.
+
+**Rejected:**
+
+- **`--replace`, which takes the dropped commit out of the chain.** Its threads would come back to `<old>` first. A patch set would disappear from the review, which Gerrit never does.
+- **A command that clears the next version.** Two steps for the agent, and one more command in the CLI and the procedure.
+- **Replace a next version that `HEAD` no longer reaches, without a flag.** It also removes a patch set, and an agent that names the wrong `--from` cuts a live version out of the chain.

@@ -1075,11 +1075,17 @@ remarks of the change, whatever key they were written under. A change needs
 no `Change-Id` for this. The reflog guess of section 5.4 stays for an amend
 that nobody declared.
 
-`migrate` refuses, and changes nothing, when:
+**A version is never dropped, as on Gerrit.** One commit has one next
+version. If the old commit already has one, the new commit follows the last
+version of that chain, the way Gerrit adds a patch set after the last one.
+This happens when the reader drops an amend and amends the old commit again:
+the dropped commit stays a patch set between the two. The threads of the
+last version move to the new one, and so do the threads written on the old
+commit since. The answer of `migrate` names that last version in `after`.
 
-- the old commit already has another next version: one commit, one next;
-- both commits carry a `Change-Id` and the two differ. When one is present
-  it is a check, never a requirement.
+`migrate` refuses, and changes nothing, when both commits carry a
+`Change-Id` and the two differ. When one is present it is a check, never a
+requirement. The last version of the chain is checked the same way.
 
 **The threads move with the declaration.** Every thread of the old version,
 open and done, moves to the key of the new commit: its `Change-Id`, or
