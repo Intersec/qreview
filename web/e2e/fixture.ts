@@ -309,9 +309,9 @@ export function build(): Fixture {
     long.replace('line 3\n', 'LINE THREE\n').replace('line 50\n', 'LINE FIFTY\n'),
   );
   write(repo, 'src/added.py', 'def hello():\n    return "hi"\n');
-  // The only change here is the indentation, so it is what a whitespace
-  // switch has to hide.
-  write(repo, 'src/spacing.c', 'int spaced(void)\n{\n        return 1;\n}\n');
+  // The only change here is whitespace, so it is what a whitespace switch
+  // has to hide: a tab for the indentation, and spaces at the end.
+  write(repo, 'src/spacing.c', 'int spaced(void)\n{\n\treturn 1;  \n}\n');
   write(
     repo,
     'src/doc.h',

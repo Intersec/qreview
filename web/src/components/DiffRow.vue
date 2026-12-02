@@ -107,6 +107,8 @@ const owner = computed(() => {
           seg.changed ? 'word' : '',
           seg.marked ? 'in-range' : '',
           seg.same ? 'same-word' : '',
+          seg.tab ? 'ws-tab' : '',
+          seg.wsError ? 'ws-error' : '',
         ]"
         >{{ seg.text }}</span
       >

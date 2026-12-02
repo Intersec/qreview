@@ -1027,6 +1027,7 @@ mod tests {
             tokens: Vec::new(),
             words: Vec::new(),
             rebase: false,
+            trailing: None,
         };
         let hunk = Hunk {
             old_start: 1,

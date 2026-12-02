@@ -27,6 +27,7 @@ pub fn to_utf16(row: &mut Row) {
             end: map.at(span.end),
         };
     }
+    row.trailing = row.trailing.map(|at| map.at(at));
 }
 
 /// Byte offset to UTF-16 offset, for one line.
@@ -90,7 +91,17 @@ mod tests {
                 .map(|(s, e)| WordSpan { start: *s, end: *e })
                 .collect(),
             rebase: false,
+            trailing: None,
         }
+    }
+
+    #[test]
+    fn the_trailing_whitespace_moves_with_an_accent() {
+        let mut r = row("é  ", &[], &[]);
+        r.trailing = Some(2);
+        to_utf16(&mut r);
+
+        assert_eq!(r.trailing, Some(1));
     }
 
     #[test]

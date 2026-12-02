@@ -980,6 +980,7 @@ impl Session {
                 tokens: spans.get(number - 1).cloned().unwrap_or_default(),
                 words: Vec::new(),
                 rebase: false,
+                trailing: None,
             };
             crate::offsets::to_utf16(&mut row);
             rows.push(row);

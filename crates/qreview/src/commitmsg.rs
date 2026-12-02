@@ -184,6 +184,7 @@ fn row(kind: RowKind, old_line: Option<usize>, new_line: Option<usize>, text: &s
         tokens: Vec::new(),
         words: Vec::new(),
         rebase: false,
+        trailing: None,
     }
 }
 

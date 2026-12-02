@@ -110,6 +110,9 @@ pub struct Diff {
     pub font_size: usize,
     /// Colour the code. Off is faster on a very large file.
     pub syntax: bool,
+    /// Mark the whitespace at the end of an added line, and each tab, as
+    /// Gerrit does.
+    pub show_whitespace: bool,
 }
 
 impl Default for Config {
@@ -146,6 +149,7 @@ impl Default for Config {
                 tab_width: 8,
                 font_size: 12,
                 syntax: true,
+                show_whitespace: true,
             },
             update: Update {
                 url: Some(HOME.to_owned()),
@@ -231,6 +235,8 @@ pub struct DiffLayer {
     pub font_size: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub syntax: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub show_whitespace: Option<bool>,
 }
 
 impl Config {
@@ -274,6 +280,7 @@ impl Config {
             self.diff.tab_width = diff.tab_width.unwrap_or(self.diff.tab_width).clamp(1, 16);
             self.diff.font_size = diff.font_size.unwrap_or(self.diff.font_size).clamp(8, 24);
             self.diff.syntax = diff.syntax.unwrap_or(self.diff.syntax);
+            self.diff.show_whitespace = diff.show_whitespace.unwrap_or(self.diff.show_whitespace);
         }
         if let Some(update) = layer.update {
             // An empty address is a choice, not an absence: it is how a
@@ -584,6 +591,7 @@ mod tests {
         assert_eq!(config.series.batch_size, 5);
         assert_eq!(config.ui.diff, "unified");
         assert_eq!(config.diff.tab_width, 8, "as in Gerrit and in the terminal");
+        assert!(config.diff.show_whitespace);
     }
 
     #[test]

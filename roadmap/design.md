@@ -684,6 +684,7 @@ type Row = {
   tokens: Span[];          // syntax classes, from syntect
   words?: WordSpan[];      // intra-line marks, absent on a context row
   rebase?: boolean;        // the rebase brought the row, see section 3.3
+  trailing?: number;       // where the whitespace at the end of an added line starts
 };
 
 type Span = {
@@ -1965,7 +1966,8 @@ Four layers, the later one wins:
     "ignoreWhitespace": false,
     "tabWidth": 8,
     "fontSize": 12,
-    "syntax": true
+    "syntax": true,
+    "showWhitespace": true
   }
 }
 ```

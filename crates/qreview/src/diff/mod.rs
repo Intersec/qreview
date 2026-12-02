@@ -367,6 +367,24 @@ mod tests {
         assert_eq!(diff.file.new_mode.as_deref(), Some("100755"));
     }
 
+    /// Gerrit marks the whitespace at the end of an added line, and only
+    /// there: a line that was already so is not the fault of the change.
+    #[tokio::test]
+    async fn an_added_line_says_where_its_trailing_whitespace_starts() {
+        let repo = two_commits(
+            &[("a.c", "old  \nkeep\n")],
+            &[("a.c", "old  \nkeep\nnew = 1; \t\nclean\n")],
+        )
+        .await;
+
+        let diff = head_diff(&repo, "a.c").await;
+        let rows = &diff.hunks[0].rows;
+        let at = |text: &str| rows.iter().find(|r| r.text.starts_with(text)).unwrap();
+        assert_eq!(at("new").trailing, Some(8));
+        assert_eq!(at("clean").trailing, None);
+        assert_eq!(at("old").trailing, None, "a context line is not marked");
+    }
+
     #[tokio::test]
     async fn each_commit_counts_its_own_lines_against_its_parent() {
         let repo = build_repo(&[

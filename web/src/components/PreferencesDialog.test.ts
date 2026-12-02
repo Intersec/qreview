@@ -30,6 +30,7 @@ function config(theme: string): Config {
       tabWidth: 4,
       fontSize: 12,
       syntax: true,
+      showWhitespace: true,
     },
   };
 }
