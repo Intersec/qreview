@@ -658,5 +658,11 @@ mod tests {
         assert_eq!(on_parent.side, Side::Old);
         assert_eq!(on_parent.line, Some(2));
         assert!(!on_parent.lost);
+
+        // The page marks the characters that the range covers, as Gerrit
+        // does, so the placement carries them.
+        let ranged = placed.iter().find(|p| p.id == "a1").unwrap();
+        assert_eq!((ranged.line, ranged.end_line), (Some(3), Some(3)));
+        assert_eq!((ranged.start_char, ranged.end_char), (Some(4), Some(8)));
     }
 }

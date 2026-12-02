@@ -516,6 +516,8 @@ export const GERRIT_THREADS = {
       id: 'ask1',
       patch_set: 2,
       line: 3,
+      // The word `for` of `    for (;;) {`.
+      range: { start_line: 3, start_character: 4, end_line: 3, end_character: 7 },
       author: { name: 'Jane Reviewer' },
       message: 'Where does this loop stop?',
       unresolved: true,

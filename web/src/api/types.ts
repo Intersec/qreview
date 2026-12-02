@@ -401,6 +401,10 @@ export interface Placed {
   /// The line it spoke of is not in this version. The remark then stands at
   /// the top of the file it was written on.
   lost: boolean;
+  /// The characters of the range on its first and its last line. Absent
+  /// when the range covers whole lines, or when its lines moved.
+  startChar?: number;
+  endChar?: number;
 }
 
 /**
