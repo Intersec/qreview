@@ -264,7 +264,7 @@ const gerritCounts = computed(
 /// The two settings the browser owns rather than the server.
 const codeStyle = computed(() => ({
   '--code-size': `${config.value?.diff.fontSize ?? 12}px`,
-  '--tab-width': String(config.value?.diff.tabWidth ?? 4),
+  '--tab-width': String(config.value?.diff.tabWidth ?? 8),
 }));
 
 const change = computed(() => series.value?.changes.find((c) => c.key === changeKey.value) ?? null);

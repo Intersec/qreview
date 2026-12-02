@@ -1963,7 +1963,7 @@ Four layers, the later one wins:
     "context": 10,
     "wrap": false,
     "ignoreWhitespace": false,
-    "tabWidth": 4,
+    "tabWidth": 8,
     "fontSize": 12,
     "syntax": true
   }

@@ -68,7 +68,7 @@
     'Roboto Mono', ui-monospace, 'SF Mono', 'JetBrains Mono', 'Fira Code', Consolas, monospace;
   --code-size: 12px;
   --code-line: 1.42;
-  --tab-width: 4;
+  --tab-width: 8;
 }
 
 /*
