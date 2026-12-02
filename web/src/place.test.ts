@@ -19,6 +19,19 @@ describe('format', () => {
   });
 });
 
+describe('the page of one file', () => {
+  it('rides in the fragment, and reads back', () => {
+    const place = { change: 'I1', file: 'a.c', view: 'file' as const };
+
+    expect(format(place)).toBe('#change=I1&file=a.c&view=file');
+    expect(parse(format(place))).toEqual(place);
+  });
+
+  it('is the change page for any other word', () => {
+    expect(parse('#change=I1&file=a.c&view=page')?.view).toBeUndefined();
+  });
+});
+
 describe('parse', () => {
   it('reads back what format wrote', () => {
     const place = { change: 'sha-4a91f0', file: 'src/net.blk', ps: 3, base: 'parent2' };

@@ -18,6 +18,11 @@ import PaneSplit from './components/PaneSplit.vue';
 import PatchSetBar from './components/PatchSetBar.vue';
 import ChangeInfo from './components/ChangeInfo.vue';
 import SidePane from './components/SidePane.vue';
+import CommentsTab from './components/gerrit-like/CommentsTab.vue';
+import CommitMessage from './components/gerrit-like/CommitMessage.vue';
+import FileHeader from './components/gerrit-like/FileHeader.vue';
+import FileTable from './components/gerrit-like/FileTable.vue';
+import RelationChain from './components/gerrit-like/RelationChain.vue';
 import { useReview, type Remark } from './stores/review';
 import { THREADS } from './diff/threads';
 import { any as anyDraft } from './diff/drafts';
@@ -39,6 +44,7 @@ const {
   loadingFiles,
   loadingDiff,
   written,
+  gerritThreads,
   total,
   countOf,
   listedCount,
@@ -56,6 +62,8 @@ const {
   onMerge,
   mergeList,
   split,
+  gerritLike,
+  fileView,
   wrap,
   blameLines,
   blameBusy,
@@ -317,6 +325,38 @@ function goToFile(path: string) {
   return goTo(at && { ...at, file: path }, review.openFile(path));
 }
 
+/// A row of the file table opens its diff under it, and closes it when it
+/// is the open one, the way a row of Gerrit expands.
+async function toggleFile(path: string) {
+  if (path !== filePath.value) {
+    await goToFile(path);
+    // The row comes to the top, so its diff is on the screen under it.
+    await nextTick();
+    document
+      .querySelector('.file-row.is-picked')
+      ?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    return;
+  }
+  const at = place.value;
+  return goTo(at && { ...at, file: undefined }, Promise.resolve(review.closeFile()));
+}
+
+/// Open the page of one file, as the name of a file on Gerrit does.
+function goToFilePage(path: string) {
+  const at = place.value;
+  return goTo(at && { ...at, file: path, view: 'file' }, review.openFilePage(path));
+}
+
+/// Back up from the page of a file to the change page, as `u` does on
+/// Gerrit. The file stays open under its row.
+async function goUp() {
+  const at = place.value;
+  fileView.value = false;
+  await goTo(at && { ...at, view: undefined }, Promise.resolve());
+  await nextTick();
+  document.querySelector('.file-row.is-picked')?.scrollIntoView({ block: 'start' });
+}
+
 function goToVersion(ps: number | undefined, base: string | undefined) {
   const at = place.value;
   return goTo(at && { ...at, ps, base }, review.openPatchSet(ps, base));
@@ -333,8 +373,17 @@ type Target = Remark & {
 /// version that shows the remark, then the lines it covers.
 async function goToComment(key: string, remark: Target) {
   const anchor = remark.anchor;
+  // In the Gerrit-like layout a remark opens on the page of its file, as a
+  // comment of Gerrit opens its diff page.
+  const page = gerritLike.value && Boolean(anchor?.file);
   const move = review.openRemark(key, remark);
-  await goTo({ change: key, file: anchor?.file || undefined }, move);
+  if (page) {
+    fileView.value = true;
+  }
+  await goTo(
+    { change: key, file: anchor?.file || undefined, view: page ? 'file' : undefined },
+    move,
+  );
 
   // The lines of another file are not the lines of the remark.
   if (!anchor || !(await move)) {
@@ -399,8 +448,45 @@ const helping = ref(false);
 const diffView = ref<InstanceType<typeof DiffView> | null>(null);
 const side = ref(localStorage.getItem('qreview.side') !== 'hidden');
 
-/// How wide the series pane is. The browser keeps it, not the configuration
-/// file: it belongs to this screen, not to the tool.
+/// What the diff view is given, wherever it stands: under its row, or on
+/// the page of its file.
+const diffBinds = computed(() => ({
+  changeKey: changeKey.value ?? '',
+  draftsMoved: draftsMoved.value,
+  diff: diff.value!,
+  split: split.value,
+  wrap: wrap.value,
+  comments: comments.value,
+  stranded: stranded.value,
+  paths: paths.value,
+  currentSha: currentSha.value,
+  sets: patchSets.value,
+  placement: review.placement,
+  posted: review.postedRoots,
+  postedPlacement: review.postedPlacement,
+  postedStranded: postedStranded.value,
+  readOnly: readingOlder.value,
+  loadLines: review.loadLines,
+  blame: blameLines.value,
+  blameBusy: blameBusy.value,
+  blameTarget: review.blameTarget,
+  loadRendered: review.loadRendered,
+  imageUrl: review.imageUrl,
+}));
+
+const diffOn = {
+  'update:split': (value: boolean) => review.setSplit(value),
+  'update:blame': () => review.toggleBlame(),
+  'open-blame': (at: BlameLine) => goToBlame(at),
+  'blame-shown': (commits: string[]) => review.findOnGerrit(commits),
+  add: review.addComment,
+  edit: (id: string, body: string) => review.editComment(id, { body }),
+  remove: review.deleteComment,
+};
+
+/// How wide the series pane of the classic layout is. The browser keeps
+/// it, not the configuration file: it belongs to this screen, not to the
+/// tool.
 const SIDE_MIN = 130;
 const sideWidth = ref(Number(localStorage.getItem('qreview.side.width')) || 272);
 
@@ -413,6 +499,30 @@ function keepWidth() {
   localStorage.setItem('qreview.side.width', String(Math.round(sideWidth.value)));
 }
 const pane = ref<InstanceType<typeof SidePane> | null>(null);
+
+/// The tab under the change page, as Gerrit has Files and Comments.
+const tab = ref<'files' | 'comments'>('files');
+
+/// The threads of Gerrit on the change being read, every patch set
+/// together, as the Comments tab of Gerrit lists them.
+const threadsHere = computed(
+  () => gerritThreads.value.find((c) => c.key === changeKey.value)?.threads ?? [],
+);
+/// The remarks of the review on the change being read: the first of each
+/// thread.
+const remarksHere = computed(
+  () =>
+    written.value
+      .find((c) => c.key === changeKey.value)
+      ?.comments.filter((c) => c.parent === null) ?? [],
+);
+/// What the Comments tab counts, as Gerrit counts its unresolved threads.
+const unresolvedHere = computed(
+  () =>
+    threadsHere.value.filter((t) => t.unresolved).length +
+    remarksHere.value.filter((c) => !c.done).length,
+);
+const fileTable = ref<InstanceType<typeof FileTable> | null>(null);
 
 function toggleSide() {
   side.value = !side.value;
@@ -511,7 +621,14 @@ function onKey(event: KeyboardEvent) {
       diffView.value?.startRange();
       break;
     case 'u':
-      toggleSide();
+      // Up to the change, as on Gerrit. The classic layout folds its pane.
+      if (gerritLike.value) {
+        if (fileView.value) {
+          void goUp();
+        }
+      } else {
+        toggleSide();
+      }
       break;
     case 'b':
       review.toggleBlame();
@@ -537,10 +654,18 @@ function onKey(event: KeyboardEvent) {
       diffView.value?.clearPicked();
       break;
     case '/':
-      if (!side.value) {
-        toggleSide();
+      if (gerritLike.value) {
+        if (fileView.value) {
+          void goUp();
+        }
+        tab.value = 'files';
+        void nextTick(() => fileTable.value?.focusFilter());
+      } else {
+        if (!side.value) {
+          toggleSide();
+        }
+        pane.value?.focusFilter();
       }
-      pane.value?.focusFilter();
       break;
     default:
       return;
@@ -643,6 +768,7 @@ onBeforeUnmount(() => {
   <div class="shell" :style="codeStyle">
     <header class="top-bar">
       <button
+        v-if="!gerritLike"
         type="button"
         class="side-toggle"
         :aria-pressed="side"
@@ -809,8 +935,147 @@ onBeforeUnmount(() => {
        and the banner above already gives it. -->
     <p v-if="error && !stopped" role="alert" class="error">{{ error }}</p>
 
+    <main v-if="series && gerritLike" class="body gerrit-like">
+      <section class="work">
+        <!-- The page of one file, as the diff page of Gerrit: the change and
+             the file on top, the versions under them, then the diff. -->
+        <template v-if="fileView">
+          <FileHeader
+            :change="change"
+            :gerrit="gerrit"
+            :files="files"
+            :file-path="filePath"
+            @open="goToFilePage"
+            @step="stepFile"
+            @up="goUp"
+          />
+          <PatchSetBar
+            :sets="patchSets"
+            :current="patchSet"
+            :against="against"
+            :gerrit="gerrit"
+            :parents="change?.parents ?? []"
+            @open="goToVersion"
+            @fetch="review.fetchPatchSet"
+          />
+          <MergeBar
+            v-if="onMerge"
+            :base="against"
+            :list="mergeList"
+            @show-list="review.loadMergeList()"
+          />
+          <div class="diff-slot">
+            <DiffView v-if="diff" ref="diffView" class="grow" v-bind="diffBinds" v-on="diffOn" />
+            <LoadingVeil :when="loadingDiff || loadingFiles" label="Reading the file" />
+          </div>
+        </template>
+        <!-- The change page of Gerrit: what the server knows, the message
+             and the relation chain on top, then the versions and the files.
+             The page scrolls as one, and a diff opens under its row. -->
+        <template v-else>
+          <ChangeBar
+            :change="change"
+            :files="files"
+            :file-path="filePath"
+            :gerrit="gerrit"
+            @step="stepFile"
+          />
+          <div class="change-page">
+            <div class="change-head">
+              <ChangeInfo boxed :gerrit="gerrit" :sets="patchSets" :change="change" />
+              <CommitMessage :change-key="changeKey" :patch-set="patchSet" :change="change" />
+              <RelationChain
+                :series="series"
+                :selected="changeKey"
+                :busy="busy"
+                :batch="batchSize"
+                :counts="listedCount"
+                :gerrit-counts="gerritCounts"
+                @open-change="goToChange"
+                @mark="review.markChange"
+                @more="(count?: number) => review.loadMore(count)"
+              />
+            </div>
+            <PatchSetBar
+              :sets="patchSets"
+              :current="patchSet"
+              :against="against"
+              :gerrit="gerrit"
+              :parents="change?.parents ?? []"
+              @open="goToVersion"
+              @fetch="review.fetchPatchSet"
+            />
+            <MergeBar
+              v-if="onMerge"
+              :base="against"
+              :list="mergeList"
+              @show-list="review.loadMergeList()"
+            />
+            <div class="tabs" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                class="tab"
+                :aria-selected="tab === 'files'"
+                @click="tab = 'files'"
+              >
+                Files
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="tab"
+                :aria-selected="tab === 'comments'"
+                @click="tab = 'comments'"
+              >
+                Comments
+                <span v-if="unresolvedHere > 0" class="tab-count">{{ unresolvedHere }}</span>
+              </button>
+            </div>
+            <FileTable
+              v-if="tab === 'files'"
+              ref="fileTable"
+              :files="files"
+              :file-path="filePath"
+              :loading="loadingFiles"
+              :in-file="inFile"
+              :posted-in-file="postedInFile"
+              :open-ready="diff !== null && diff.path === filePath"
+              @toggle="toggleFile"
+              @open="goToFilePage"
+            >
+              <template #open>
+                <div class="inline-diff">
+                  <DiffView
+                    v-if="diff"
+                    ref="diffView"
+                    class="grow"
+                    v-bind="diffBinds"
+                    v-on="diffOn"
+                  />
+                  <LoadingVeil :when="loadingDiff" label="Reading the file" />
+                </div>
+              </template>
+            </FileTable>
+            <CommentsTab
+              v-else
+              :threads="threadsHere"
+              :remarks="remarksHere"
+              :rest="gerritThreads.length > 0"
+              :gerrit="gerrit !== null"
+              @go="(remark) => changeKey && goToComment(changeKey, remark)"
+            />
+            <p v-if="files.length === 0 && !loadingFiles" class="note">
+              This change touches no file.
+            </p>
+          </div>
+        </template>
+      </section>
+    </main>
+    <!-- The classic layout: the series pane on the left, one diff on the
+         right. -->
     <main
-      v-if="series"
+      v-else-if="series"
       class="body"
       :class="side ? '' : 'no-side'"
       :style="side ? { gridTemplateColumns: `${sideWidth}px 6px minmax(0, 1fr)` } : undefined"
@@ -872,39 +1137,7 @@ onBeforeUnmount(() => {
           @show-list="review.loadMergeList()"
         />
         <div class="diff-slot">
-          <DiffView
-            v-if="diff"
-            ref="diffView"
-            class="grow"
-            :change-key="changeKey ?? ''"
-            :drafts-moved="draftsMoved"
-            :diff="diff"
-            :split="split"
-            :wrap="wrap"
-            :comments="comments"
-            :stranded="stranded"
-            :paths="paths"
-            :current-sha="currentSha"
-            :sets="patchSets"
-            :placement="review.placement"
-            :posted="review.postedRoots"
-            :posted-placement="review.postedPlacement"
-            :posted-stranded="postedStranded"
-            :read-only="readingOlder"
-            :load-lines="review.loadLines"
-            :blame="blameLines"
-            :blame-busy="blameBusy"
-            :blame-target="review.blameTarget"
-            :load-rendered="review.loadRendered"
-            :image-url="review.imageUrl"
-            @update:split="review.setSplit"
-            @update:blame="review.toggleBlame"
-            @open-blame="goToBlame"
-            @blame-shown="review.findOnGerrit"
-            @add="review.addComment"
-            @edit="(id, body) => review.editComment(id, { body })"
-            @remove="review.deleteComment"
-          />
+          <DiffView v-if="diff" ref="diffView" class="grow" v-bind="diffBinds" v-on="diffOn" />
           <p v-else class="note">
             {{
               files.length === 0 ? 'This change touches no file.' : 'Pick a file to read its diff.'

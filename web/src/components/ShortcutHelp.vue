@@ -20,7 +20,7 @@ const KEYS: [string, string][] = [
     'Ctrl+Shift+Enter',
     'Ask the agent about the thread on this line. In a comment box: save, then ask',
   ],
-  ['u', 'Show or hide the series'],
+  ['u', 'Show or hide the series. In the Gerrit-like layout, up to the change page'],
   ['b', 'Show or hide the blame of the left side'],
   ['m', 'Switch between the unified and the side by side views'],
   ['/', 'Filter the files'],

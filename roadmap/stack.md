@@ -1481,3 +1481,25 @@ The API gets two read-only fields, both read from the ssh answer that qreview al
 - `project`, `topic` and `owner` on the `gerrit` block of the same answer.
 
 Nothing is removed or renamed. Nothing in the storage format or the export moves.
+
+## 2026-11-24 — A Gerrit-like layout, as an option
+
+A reader who comes from Gerrit knows its change page and its diff page. qreview shows the series in a sidebar and opens the first file at once. That reader must learn a second layout.
+
+**Decision.** `ui.layout` picks the layout: `classic`, the default, or `gerrit-like`. The Preferences panel shows the same names. The classic layout does not change. The Gerrit-like layout follows the two pages of Gerrit, as section 8.3 of the design describes:
+
+- The change page: the Change Info, the whole commit message and the relation chain on top, then the patch set bar, and two tabs, Files and Comments.
+- A file table with the columns of Gerrit. No file opens by itself. A click on a row opens its diff under the row, and a click on the name of the file opens its page.
+- The Comments tab lists every thread of the change, with Unresolved and All, as Gerrit does.
+- The page of one file, as the diff page of Gerrit, with Prev, Up and Next, and the keys `[`, `]` and `u`. It is `view=file` in the fragment.
+
+The layout follows the behavior of Gerrit, not its code: qreview shares no code, style or icon with Gerrit, and the README says so.
+
+The panel writes `ui.layout` to `config.json`, as it writes `ui.diff`. A release from before the key refuses a `config.json` that holds it. A user who runs such a release beside this build keeps the layout out of `config.json`, or sets it in `.qreview.json`. Nothing in the storage format, the API routes or the export moves.
+
+**Rejected:**
+
+- **The Gerrit-like layout in place of the classic one.** It removes the sidebar that current readers use.
+- **A button that folds the change page away over the diff.** It gives the diff the window, but not a page of its own: no file picker, no Back, no Up. The page of one file does what Gerrit does.
+- **A file of its own, such as `layout.json`, or a lenient `config-experimental.json`.** An older release could read `config.json` again. But each needs its own reader, and the second one makes an exception to the rule that a key nobody knows is refused. The cost falls only on a user who runs two versions at the same time.
+- **The browser storage, as for `qreview.side`.** The choice would follow the browser, not the user, and the panel would save one preference unlike the others.

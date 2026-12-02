@@ -14,6 +14,9 @@ export interface Place {
   ps?: number;
   /// What that patch set is read against. Absent is the default base.
   base?: string;
+  /// `file` for the page of one file in the Gerrit-like layout. Absent is
+  /// the change page, with the file open under its row.
+  view?: 'file';
 }
 
 /// The fragment of a place, `#change=I8f3a&file=src/net.blk&ps=2`.
@@ -28,6 +31,9 @@ export function format(place: Place): string {
   }
   if (place.base) {
     parts.push(`base=${encode(place.base)}`);
+  }
+  if (place.view) {
+    parts.push(`view=${place.view}`);
   }
   return `#${parts.join('&')}`;
 }
@@ -46,6 +52,7 @@ export function parse(fragment: string): Place | null {
     file: fields.get('file') ?? undefined,
     ps: Number.isInteger(ps) && ps > 0 ? ps : undefined,
     base: fields.get('base') ?? undefined,
+    view: fields.get('view') === 'file' ? 'file' : undefined,
   };
 }
 

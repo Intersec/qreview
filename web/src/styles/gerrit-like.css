@@ -1,0 +1,455 @@
+/*
+ * The Gerrit-like layout: the change page and the diff page of Gerrit.
+ *
+ * Three boxes side by side (the change info, the commit message and the
+ * relation chain), then the versions, then the file table. The page scrolls
+ * as one, and the diff of the open file stands under its row. Each rule
+ * holds under `.gerrit-like` only, so the classic layout never sees it.
+ */
+.body.gerrit-like {
+  grid-template-columns: minmax(0, 1fr);
+}
+.gerrit-like .change-page {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  /* A length, not none, so that the fold can run to 0. */
+  max-height: 100vh;
+  overflow-y: auto;
+  background: var(--pane);
+  font-size: 12px;
+}
+
+/* ------------------------------------------------------- the three boxes */
+
+.gerrit-like .change-head {
+  display: grid;
+  /* The message is as wide as its 72 columns, and the relation chain as
+     wide as its subjects, as on Gerrit. What is left stays empty. */
+  grid-template-columns: minmax(14rem, 18rem) max-content fit-content(48rem);
+  justify-content: start;
+  align-items: start;
+  gap: 12px;
+  padding: 8px 10px;
+}
+.gerrit-like .change-head > section {
+  min-width: 0;
+}
+.gerrit-like .box-title {
+  margin: 0 0 4px;
+  color: var(--ink);
+  font-size: 13px;
+}
+/* The Change Info of the classic line, laid out as the box of Gerrit: a
+   label and its value on each row. Its colors come from main.css. */
+.gerrit-like .change-box .change-info {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 3px 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: inherit;
+}
+.gerrit-like .change-box .change-info > div {
+  display: contents;
+}
+.gerrit-like .change-box dd {
+  overflow-wrap: anywhere;
+}
+.gerrit-like .commit-message {
+  padding: 8px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+  background: var(--page);
+}
+.gerrit-like .commit-message pre {
+  /* The whole message, with no scroll bar, as Gerrit shows it. */
+  max-width: 74ch;
+  margin: 0;
+  font-family: var(--code-font);
+  font-size: var(--code-size);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.gerrit-like .relation-chain ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+  background: var(--page);
+}
+.gerrit-like .relation-chain li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 4px;
+  border-bottom: 1px solid var(--edge-soft);
+}
+.gerrit-like .relation-chain li:last-child {
+  border-bottom: none;
+}
+.gerrit-like .relation-chain li.is-picked {
+  background: var(--pick);
+}
+.gerrit-like .relation-chain .chain-arrow {
+  width: 1rem;
+  flex: none;
+  color: var(--pick-edge);
+  text-align: center;
+}
+.gerrit-like .relation-chain .change-row {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 0;
+  color: var(--action);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.gerrit-like .relation-chain .change-facts {
+  display: inline-flex;
+  flex: none;
+  gap: 6px;
+  align-items: baseline;
+  padding: 0;
+  background: none;
+  color: var(--ink-quiet);
+  font-size: 11px;
+}
+.gerrit-like .relation-chain .boundary {
+  margin: 6px 0 0;
+  padding: 4px 8px;
+  font-size: 11px;
+}
+
+/* ------------------------------------------------------------ the tabs */
+
+.gerrit-like .tabs {
+  display: flex;
+  gap: 2px;
+  flex: none;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--edge);
+}
+.gerrit-like .tab {
+  padding: 5px 14px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--ink-quiet);
+  font-size: 13px;
+  cursor: pointer;
+}
+.gerrit-like .tab[aria-selected='true'] {
+  border-bottom-color: var(--pick-edge);
+  color: var(--ink);
+}
+
+/*
+ * The file table: one row for each file, a line under each. The path is in
+ * the text font, the name of the file in the colour of a link.
+ */
+.gerrit-like .file-head,
+.gerrit-like .file-row {
+  display: grid;
+  grid-template-columns: 1.6rem minmax(0, 1fr) 8rem 6rem 6rem 1.5rem;
+  gap: 8px;
+  align-items: center;
+}
+.gerrit-like .file-head {
+  padding: 6px 10px 6px 14px;
+  border-bottom: 1px solid var(--edge);
+  color: var(--ink);
+  font-size: 13px;
+}
+.gerrit-like .file-row {
+  min-height: 30px;
+  padding: 0 10px 0 14px;
+  border-bottom: 1px solid var(--edge);
+  font-family: inherit;
+  font-size: 13px;
+}
+.gerrit-like .file-row:hover {
+  background: var(--edge-soft);
+}
+.gerrit-like .file-row .mark {
+  color: var(--ink-quiet);
+  font-family: var(--code-font);
+  font-size: 11px;
+}
+.gerrit-like .file-row {
+  cursor: pointer;
+}
+.gerrit-like .file-row.is-off {
+  cursor: default;
+  opacity: 0.6;
+}
+/* The name of a file is a link to its page, as on Gerrit. */
+.gerrit-like .file-row .file-link {
+  direction: ltr;
+  justify-self: start;
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: var(--action);
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.gerrit-like .file-row .file-link:hover:not(:disabled) {
+  text-decoration: underline;
+}
+.gerrit-like .file-row .file-link:disabled {
+  color: inherit;
+  cursor: default;
+}
+.gerrit-like .status-box {
+  display: inline-block;
+  min-width: 1.2rem;
+  border: 1px solid var(--ink-faint);
+  border-radius: 3px;
+  text-align: center;
+  line-height: 1.4;
+}
+.gerrit-like .file-dir {
+  color: var(--ink);
+}
+.gerrit-like .file-name {
+  color: var(--action);
+}
+.gerrit-like .file-comments {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+.gerrit-like .comment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border: 1px solid var(--ink-faint);
+  border-radius: 9px;
+  font-size: 11px;
+  line-height: 16px;
+}
+.gerrit-like .comment-chip svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
+.gerrit-like .comment-chip.is-mine {
+  border-color: var(--action);
+  background: var(--action);
+  color: var(--page);
+}
+.gerrit-like .size-bar {
+  display: flex;
+  height: 6px;
+}
+.gerrit-like .size-added {
+  background: #1e8e3e;
+  opacity: 0.6;
+}
+.gerrit-like .size-removed {
+  background: #d93025;
+  opacity: 0.6;
+}
+.gerrit-like .file-row .stat,
+.gerrit-like .file-head .stat {
+  text-align: right;
+}
+.gerrit-like .file-row .stat .removed {
+  margin-left: 0;
+  margin-right: 8px;
+}
+.gerrit-like .row-chevron {
+  display: flex;
+  justify-self: end;
+  padding: 2px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.gerrit-like .row-chevron svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--ink-quiet);
+  stroke-width: 1.6;
+}
+
+/* The window under the banner, so the diff scrolls in its own box and its
+   cursor and its jumps work as on the whole page. */
+.gerrit-like .inline-diff {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  /* As tall as the diff, and half the window at most, so the rows under
+     it stay in sight. */
+  max-height: 50vh;
+  border-top: 1px solid var(--edge);
+  border-bottom: 2px solid var(--edge);
+  background: var(--page);
+  font-size: 13px;
+}
+
+/* ------------------------------------------------------ the transitions */
+
+/* The change page folds away when the diff takes the whole page. */
+.gerrit-like .fold-enter-active,
+.gerrit-like .fold-leave-active {
+  overflow: hidden;
+  transition:
+    max-height 220ms ease,
+    opacity 180ms ease;
+}
+.gerrit-like .fold-enter-from,
+.gerrit-like .fold-leave-to {
+  max-height: 0 !important;
+  opacity: 0;
+}
+
+/* The diff under its row unfolds and folds back, as a row of Gerrit does. */
+.gerrit-like .unfold-enter-active,
+.gerrit-like .unfold-leave-active {
+  overflow: hidden;
+  transition:
+    max-height 260ms ease,
+    opacity 200ms ease;
+}
+.gerrit-like .unfold-enter-from,
+.gerrit-like .unfold-leave-to {
+  max-height: 0;
+  opacity: 0;
+}
+.gerrit-like .unfold-enter-to,
+.gerrit-like .unfold-leave-from {
+  max-height: 50vh;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gerrit-like .fold-enter-active,
+  .gerrit-like .fold-leave-active,
+  .gerrit-like .unfold-enter-active,
+  .gerrit-like .unfold-leave-active {
+    transition: none;
+  }
+}
+
+/* The Comments tab of the change page, as Gerrit lists its threads: by file,
+   one row each. */
+.gerrit-like .tab-count {
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--waiting);
+  color: var(--waiting-ink);
+  font-size: 11px;
+}
+.gerrit-like .comments-tab {
+  padding: 6px 14px 14px;
+}
+.gerrit-like .comments-filter {
+  display: flex;
+  gap: 16px;
+  padding: 4px 0 8px;
+  font-size: 13px;
+}
+.gerrit-like .comments-filter label {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+.gerrit-like .comments-file h3 {
+  margin: 10px 0 4px;
+  font-family: var(--code-font);
+  font-size: 12px;
+  font-weight: 600;
+}
+.gerrit-like .comment-row {
+  display: grid;
+  grid-template-columns: 5rem 9rem minmax(0, 1fr) max-content max-content 6rem;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--edge-soft);
+  font-size: 13px;
+  text-align: left;
+}
+.gerrit-like .comment-row:hover {
+  background: var(--edge-soft);
+}
+.gerrit-like .comment-row .comment-line {
+  color: var(--ink-quiet);
+}
+.gerrit-like .comment-row .comment-who,
+.gerrit-like .comment-row .comment-body {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gerrit-like .comment-row .comment-who {
+  font-weight: 600;
+}
+.gerrit-like .comment-row.is-resolved {
+  color: var(--ink-quiet);
+}
+
+/* The head of the page of one file, as the diff page of Gerrit has it. */
+.gerrit-like .file-head-bar {
+  display: flex;
+  flex: none;
+  gap: 10px;
+  align-items: center;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--edge);
+  background: var(--page);
+  font-size: 13px;
+}
+.gerrit-like .file-head-bar .change-number {
+  color: var(--action);
+}
+.gerrit-like .file-head-bar .subject {
+  font-weight: 600;
+}
+.gerrit-like .file-head-bar .file-pick {
+  max-width: 40rem;
+  font-family: var(--code-font);
+}
+.gerrit-like .file-head-bar .bar-actions {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-left: auto;
+}
+.gerrit-like .link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--action);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.gerrit-like .link-button:disabled {
+  color: var(--ink-faint);
+  text-decoration: none;
+  cursor: default;
+}
+
+/* Gerrit shows a hand over everything a click acts on: its rows and its
+   buttons are links. */
+.gerrit-like button:not(:disabled) {
+  cursor: pointer;
+}
