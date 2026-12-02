@@ -644,7 +644,7 @@ onBeforeUnmount(() => {
         type="button"
         class="side-toggle"
         :aria-pressed="side"
-        title="Show or hide the series ( [ )"
+        title="Show or hide the series ( u )"
         @click="toggleSide"
       >
         {{ side ? '«' : '»' }}
