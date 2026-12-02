@@ -38,6 +38,8 @@ struct Builder {
     binary: bool,
     added: usize,
     removed: usize,
+    old_mode: Option<String>,
+    new_mode: Option<String>,
     hunks: Vec<Hunk>,
     old_line: usize,
     new_line: usize,
@@ -54,6 +56,8 @@ impl Builder {
             binary: false,
             added: 0,
             removed: 0,
+            old_mode: None,
+            new_mode: None,
             hunks: Vec::new(),
             old_line: 0,
             new_line: 0,
@@ -91,6 +95,10 @@ impl Builder {
             self.status = FileStatus::Added;
         } else if line.starts_with("deleted file mode") {
             self.status = FileStatus::Deleted;
+        } else if let Some(mode) = line.strip_prefix("old mode ") {
+            self.old_mode = Some(mode.to_owned());
+        } else if let Some(mode) = line.strip_prefix("new mode ") {
+            self.new_mode = Some(mode.to_owned());
         } else if let Some(p) = line.strip_prefix("rename from ") {
             self.status = FileStatus::Renamed;
             self.old_path = Some(unquote(p));
@@ -196,6 +204,8 @@ impl Builder {
                 binary: self.binary,
                 added: self.added,
                 removed: self.removed,
+                old_mode: self.old_mode,
+                new_mode: self.new_mode,
             },
             hunks: self.hunks,
         }

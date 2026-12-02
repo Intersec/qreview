@@ -661,6 +661,8 @@ type FileDiff = {
   binary: boolean;
   added: number;
   removed: number;
+  oldMode?: string;        // `100644`, `100755`… Both set only when the mode changes
+  newMode?: string;
   hunks: Hunk[];
   rendered?: true;         // the file can be read rendered. See section 3.8
 };

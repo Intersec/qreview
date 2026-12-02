@@ -18,6 +18,7 @@ import { COMMIT_MSG, label } from '@/diff/paths';
 import { pairs } from '@/diff/pairs';
 import { places, slot } from '@/diff/drafts';
 import { PLAIN, type Mark } from '@/diff/segments';
+import { modeChange } from '@/modes';
 import type {
   Comment,
   FileDiff,
@@ -1606,6 +1607,8 @@ function toggle(row: Row | null, column: Side) {
             @cancel="aboutFile = false"
           />
         </section>
+
+        <p v-if="modeChange(diff)" class="note mode-change">{{ modeChange(diff) }}.</p>
 
         <p v-if="diff.binary" class="note">A binary file has no diff to read.</p>
 

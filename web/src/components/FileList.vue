@@ -4,6 +4,7 @@ import { THREADS } from '@/diff/threads';
 import { group } from '@/diff/tree';
 import LoadingVeil from './LoadingVeil.vue';
 import type { FileEntry } from '@/api/types';
+import { modeChange } from '@/modes';
 
 /// Absent where no review provides it, as in a test of this list alone.
 const threads = inject(THREADS, null);
@@ -93,6 +94,9 @@ defineExpose({ focusFilter: () => box.value?.focus() });
           >!</span
         >
         <span v-if="file.entry.binary" class="quiet">bin</span>
+        <span v-if="modeChange(file.entry)" class="quiet" :title="modeChange(file.entry)!"
+          >mode</span
+        >
         <span v-else class="stat">
           <span class="added">+{{ file.entry.added }}</span
           ><span class="removed">−{{ file.entry.removed }}</span>
