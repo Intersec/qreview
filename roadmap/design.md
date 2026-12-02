@@ -506,6 +506,12 @@ pane, the diff brings under its bar the line at the top of the pane.
 - A scroll that one side makes to follow the other does not make the other
   side follow it back.
 
+**The reader sets the width of the pane.** A bar between the diff and the
+pane drags them wider or narrower, with the mouse or the arrow keys. The pane
+can take almost all the room, to read the document. The diff keeps 120 pixels,
+so it still has rows for the pane to follow. The browser keeps the width as a
+share of the room, so it holds when the window changes. It starts at 44%.
+
 **The diff wraps beside the pane.** While the pane is open, the diff wraps
 its long lines, whatever `diff.wrap` says. The diff has about half the width
 there. A table as wide as its longest line put the buttons of a gap under the

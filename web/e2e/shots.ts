@@ -130,6 +130,16 @@ for (const scheme of ['light', 'dark'] as const) {
   );
   await frame.evaluate((el) => el.scrollIntoView({ block: 'center' }));
   await page.screenshot({ path: join(OUT, `${scheme}-mermaid.png`) });
+
+  // The rendered pane dragged wide, to read the document more than the diff.
+  // The last shot with the pane, so the width it keeps changes no other one.
+  const split = page.locator('.rendered-split');
+  const at = (await split.boundingBox())!;
+  await page.mouse.move(at.x + 3, at.y + 40);
+  await page.mouse.down();
+  await page.mouse.move(at.x - 500, at.y + 40, { steps: 6 });
+  await page.mouse.up();
+  await page.screenshot({ path: join(OUT, `${scheme}-rendered-wide.png`) });
   await page.getByRole('button', { name: 'Hide rendered' }).click();
 
   // The panel, which is where the settings live now.
