@@ -481,8 +481,9 @@ fn how(state: &AppState, ws: Option<&str>) -> crate::diff::How {
         syntax: config.diff.syntax,
         // The query wins for one request; the panel decides the rest.
         ignore_ws: match ws {
-            Some("ignore") => true,
-            Some("keep") => false,
+            Some("ignore") => crate::diff::IgnoreWs::All,
+            Some("trailing") => crate::diff::IgnoreWs::Trailing,
+            Some("keep") => crate::diff::IgnoreWs::None,
             _ => config.diff.ignore_whitespace,
         },
     }

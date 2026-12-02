@@ -36,7 +36,7 @@ test('ignoring whitespace drops the file that is only spacing', async ({ page })
   await expect(page.locator('.file-row', { hasText: 'long.c' })).toBeVisible();
 
   await page.getByRole('button', { name: '⚙' }).click();
-  await page.getByRole('dialog').getByLabel('Ignore whitespace').check();
+  await page.getByRole('dialog').getByLabel('Ignore whitespace').selectOption('all');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
 
   await expect(page.locator('.file-row', { hasText: 'spacing.c' })).toHaveCount(0);

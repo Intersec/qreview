@@ -159,10 +159,13 @@ export interface Theme {
   bundled: boolean;
 }
 
+/// Which whitespace the diff leaves out: the levels of Gerrit that git gives.
+export type IgnoreWs = 'none' | 'trailing' | 'all';
+
 export interface DiffPrefs {
   context: number;
   wrap: boolean;
-  ignoreWhitespace: boolean;
+  ignoreWhitespace: IgnoreWs;
   tabWidth: number;
   fontSize: number;
   syntax: boolean;
