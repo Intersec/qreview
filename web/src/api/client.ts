@@ -14,6 +14,7 @@ import type {
   FileEntry,
   GerritStatus,
   ChangeThreads,
+  IgnoreWs,
   MergeListItem,
   NewComment,
   PatchSet,
@@ -29,6 +30,13 @@ import type {
   Activity,
   TraceLines,
 } from './types';
+
+/// The `ws` of a request for each level.
+const WS: Record<IgnoreWs, string> = {
+  none: 'keep',
+  trailing: 'trailing',
+  all: 'ignore',
+};
 
 export class ApiError extends Error {
   constructor(
@@ -84,22 +92,22 @@ export const api = {
       body: JSON.stringify({ count }),
     }),
 
-  files: (key: string, ps?: number, base?: string, ignoreWs = false) =>
+  files: (key: string, ps?: number, base?: string, ignoreWs: IgnoreWs = 'none') =>
     call<FileEntry[]>(
       `/api/changes/${encodeURIComponent(key)}/files${query({
         ps: num(ps),
         base,
-        ws: ignoreWs ? 'ignore' : undefined,
+        ws: WS[ignoreWs],
       })}`,
     ),
 
-  diff: (key: string, file: string, ps?: number, base?: string, ignoreWs = false) =>
+  diff: (key: string, file: string, ps?: number, base?: string, ignoreWs: IgnoreWs = 'none') =>
     call<FileDiff>(
       `/api/changes/${encodeURIComponent(key)}/diff${query({
         file,
         ps: num(ps),
         base,
-        ws: ignoreWs ? 'ignore' : undefined,
+        ws: WS[ignoreWs],
       })}`,
     ),
 
@@ -110,7 +118,7 @@ export const api = {
     file: string,
     ps?: number,
     base?: string,
-    ignoreWs = false,
+    ignoreWs: IgnoreWs = 'none',
     part?: 'recent',
   ) =>
     call<Blame>(
@@ -118,7 +126,7 @@ export const api = {
         file,
         ps: num(ps),
         base,
-        ws: ignoreWs ? 'ignore' : undefined,
+        ws: WS[ignoreWs],
         part,
       })}`,
     ),
@@ -141,13 +149,13 @@ export const api = {
       })}`,
     ),
 
-  rendered: (key: string, file: string, ps?: number, base?: string, ignoreWs = false) =>
+  rendered: (key: string, file: string, ps?: number, base?: string, ignoreWs: IgnoreWs = 'none') =>
     call<Rendered>(
       `/api/changes/${encodeURIComponent(key)}/rendered${query({
         file,
         ps: num(ps),
         base,
-        ws: ignoreWs ? 'ignore' : undefined,
+        ws: WS[ignoreWs],
       })}`,
     ),
 

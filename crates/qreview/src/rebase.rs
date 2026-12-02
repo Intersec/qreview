@@ -96,7 +96,7 @@ impl Reads {
         git: &Git,
         sides: &Sides,
         files: &[Paths],
-        ignore_ws: bool,
+        ignore_ws: crate::diff::IgnoreWs,
         with_main: bool,
     ) -> Result<Self> {
         let names = |pick: fn(&Paths) -> [&Option<String>; 2]| -> Vec<&str> {
@@ -218,7 +218,7 @@ impl Diff {
         from: &str,
         to: &str,
         paths: Vec<&str>,
-        ignore_ws: bool,
+        ignore_ws: crate::diff::IgnoreWs,
     ) -> Result<Self> {
         // No path would read the diff of the whole tree.
         if paths.is_empty() {
@@ -233,9 +233,7 @@ impl Diff {
             "-U0",
             "-M",
         ];
-        if ignore_ws {
-            call.push("-w");
-        }
+        call.extend(ignore_ws.flag());
         call.extend([from, to, "--"]);
         call.extend(paths);
 
@@ -390,6 +388,7 @@ fn transform(edits: Vec<Edit>, through: &[Edit], side: Side) -> Vec<Edit> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::diff::IgnoreWs;
     use crate::model::FileEntry;
     use crate::testutil::{Repo, build_repo, commit};
 
@@ -453,9 +452,15 @@ mod tests {
     async fn marks(repo: &Repo, sides: &Sides) -> Vec<(usize, bool)> {
         let git = Git::discover(repo.path()).await.unwrap();
         let file = everywhere("f.txt");
-        let reads = Reads::of(&git, sides, std::slice::from_ref(&file), false, true)
-            .await
-            .unwrap();
+        let reads = Reads::of(
+            &git,
+            sides,
+            std::slice::from_ref(&file),
+            IgnoreWs::None,
+            true,
+        )
+        .await
+        .unwrap();
         let rebase = reads.rebase(&file);
         let main = reads.main.as_ref().unwrap();
 
@@ -713,7 +718,9 @@ mod tests {
         };
         let files = [added("edited.txt"), added("left.txt")];
         let git = Git::discover(repo.path()).await.unwrap();
-        let reads = Reads::of(&git, &sides, &files, false, true).await.unwrap();
+        let reads = Reads::of(&git, &sides, &files, IgnoreWs::None, true)
+            .await
+            .unwrap();
 
         // The edit of the rebase overlaps the edit of the change, so Gerrit
         // drops it, and the file reads as added in whole.

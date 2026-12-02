@@ -105,7 +105,7 @@ pub struct Diff {
     /// Fold a long line instead of scrolling to its end.
     pub wrap: bool,
     /// Leave out what differs only by spacing.
-    pub ignore_whitespace: bool,
+    pub ignore_whitespace: crate::diff::IgnoreWs,
     pub tab_width: usize,
     pub font_size: usize,
     /// Colour the code. Off is faster on a very large file.
@@ -144,7 +144,7 @@ impl Default for Config {
                 // a change. Gerrit offers ten, and that is the useful one.
                 context: 10,
                 wrap: false,
-                ignore_whitespace: false,
+                ignore_whitespace: crate::diff::IgnoreWs::None,
                 // A tab is 8 columns in Gerrit and in the terminal.
                 tab_width: 8,
                 font_size: 12,
@@ -228,7 +228,7 @@ pub struct DiffLayer {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wrap: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub ignore_whitespace: Option<bool>,
+    pub ignore_whitespace: Option<crate::diff::IgnoreWs>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tab_width: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -592,6 +592,35 @@ mod tests {
         assert_eq!(config.ui.diff, "unified");
         assert_eq!(config.diff.tab_width, 8, "as in Gerrit and in the terminal");
         assert!(config.diff.show_whitespace);
+    }
+
+    /// A file from before the levels says `true` or `false`, and still reads.
+    #[test]
+    fn the_whitespace_level_reads_a_word_or_the_old_switch() {
+        use crate::diff::IgnoreWs;
+        let level = |text: &str| {
+            let mut config = Config::default();
+            config.apply(layer(text));
+            config.diff.ignore_whitespace
+        };
+
+        assert_eq!(
+            level(r#"{"diff":{"ignoreWhitespace":true}}"#),
+            IgnoreWs::All
+        );
+        assert_eq!(
+            level(r#"{"diff":{"ignoreWhitespace":false}}"#),
+            IgnoreWs::None
+        );
+        assert_eq!(
+            level(r#"{"diff":{"ignoreWhitespace":"trailing"}}"#),
+            IgnoreWs::Trailing
+        );
+
+        let error = serde_json::from_str::<Layer>(r#"{"diff":{"ignoreWhitespace":"both"}}"#)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("none, trailing or all"), "{error}");
     }
 
     #[test]

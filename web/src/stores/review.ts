@@ -145,7 +145,7 @@ export const useReview = defineStore('review', () => {
   /// change page, as Gerrit has its diff page.
   const fileView = ref(false);
   const wrap = computed(() => config.value?.diff.wrap ?? false);
-  const ignoreWs = computed(() => config.value?.diff.ignoreWhitespace ?? false);
+  const ignoreWs = computed(() => config.value?.diff.ignoreWhitespace ?? 'none');
   const mergeList = ref<MergeListItem[]>([]);
 
   /// True while the reader is on the merge under the boundary.

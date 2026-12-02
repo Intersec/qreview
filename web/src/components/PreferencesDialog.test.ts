@@ -26,7 +26,7 @@ function config(theme: string): Config {
     diff: {
       context: 10,
       wrap: false,
-      ignoreWhitespace: false,
+      ignoreWhitespace: 'none',
       tabWidth: 4,
       fontSize: 12,
       syntax: true,

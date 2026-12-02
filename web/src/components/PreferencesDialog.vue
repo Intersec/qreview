@@ -153,7 +153,11 @@ function save() {
 
       <label class="row">
         <span>Ignore whitespace</span>
-        <input v-model="draft.ignoreWhitespace" name="ignoreWhitespace" type="checkbox" />
+        <select v-model="draft.ignoreWhitespace" name="ignoreWhitespace" class="picker">
+          <option value="none">none</option>
+          <option value="trailing">at the end of a line</option>
+          <option value="all">all</option>
+        </select>
       </label>
 
       <label class="row">

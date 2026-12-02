@@ -1640,7 +1640,11 @@ All routes are under `/api`, all answers but a blob are JSON, all errors carry
 One static route sits outside `/api`: `/` serves the interface. The themes
 reach the page as a map in the configuration, not as a stylesheet.
 
-`ws=ignore` leaves out what differs only by whitespace. `ps` names the patch
+`ws` says which whitespace to leave out, the levels of Gerrit that git gives:
+`keep` none, `trailing` the whitespace at the end of a line
+(`--ignore-space-at-eol`), and `ignore` all of it (`-w`). Without `ws`, the
+configuration decides: `diff.ignoreWhitespace` is `none`, `trailing` or `all`,
+and `true` or `false` from an older file still reads. `ps` names the patch
 set to read, and the last one is the default. `base`
 takes `parent` (the default), `ps:<n>` to read one patch set against another,
 and on a merge `automerge` (its default) or `parent<n>`, one for each parent
@@ -1963,7 +1967,7 @@ Four layers, the later one wins:
   "diff": {
     "context": 10,
     "wrap": false,
-    "ignoreWhitespace": false,
+    "ignoreWhitespace": "none",
     "tabWidth": 8,
     "fontSize": 12,
     "syntax": true,

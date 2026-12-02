@@ -22,13 +22,61 @@ pub const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 /// configuration, so the tool agrees with what the terminal shows.
 const DETECT: [&str; 4] = ["-r", "-M", "-C", "--find-copies-harder"];
 
+/// Which whitespace the diff leaves out. The levels of Gerrit that git
+/// can give: git has no option for whitespace at both ends only.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum IgnoreWs {
+    #[default]
+    None,
+    /// The whitespace at the end of a line, `--ignore-space-at-eol`.
+    Trailing,
+    /// Every whitespace, `-w`.
+    All,
+}
+
+impl IgnoreWs {
+    /// The option of git, if any.
+    pub fn flag(self) -> Option<&'static str> {
+        match self {
+            Self::None => None,
+            Self::Trailing => Some("--ignore-space-at-eol"),
+            Self::All => Some("-w"),
+        }
+    }
+}
+
+/// A configuration from before the levels says `true` or `false`.
+impl<'de> serde::Deserialize<'de> for IgnoreWs {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(untagged)]
+        enum Raw {
+            Old(bool),
+            Level(String),
+        }
+        match Raw::deserialize(d)? {
+            Raw::Old(true) => Ok(Self::All),
+            Raw::Old(false) => Ok(Self::None),
+            Raw::Level(level) => match level.as_str() {
+                "none" => Ok(Self::None),
+                "trailing" => Ok(Self::Trailing),
+                "all" => Ok(Self::All),
+                other => Err(serde::de::Error::custom(format!(
+                    "unknown whitespace level {other:?}: use none, trailing or all"
+                ))),
+            },
+        }
+    }
+}
+
 /// How the reader wants the diff read.
 #[derive(Clone, Copy, Debug)]
 pub struct How {
     /// Lines of unchanged code kept around a change.
     pub context: usize,
     /// Leave out what differs only by spacing.
-    pub ignore_ws: bool,
+    pub ignore_ws: IgnoreWs,
     /// Colour the code.
     pub syntax: bool,
 }
@@ -38,7 +86,7 @@ impl Default for How {
         // Three lines is what git gives, and it is too few to judge a change.
         Self {
             context: 10,
-            ignore_ws: false,
+            ignore_ws: IgnoreWs::None,
             syntax: true,
         }
     }
@@ -64,8 +112,8 @@ impl FileLists {
     /// the language of each entry is filled in, and between two patch sets
     /// the rows the rebase brought are dropped.
     pub async fn of(&self, git: &Git, base: &str, rev: &str, how: &How) -> Result<Vec<FileEntry>> {
-        // Of the three options, only `-w` changes which files differ.
-        let key = format!("{base} {rev} {}", how.ignore_ws);
+        // Of the three options, only the whitespace changes which files differ.
+        let key = format!("{base} {rev} {:?}", how.ignore_ws);
 
         if let Some(hit) = self.kept.lock().unwrap().get(&key) {
             crate::trace::note(|| format!("file list of {rev}, from the cache"));
@@ -96,9 +144,7 @@ impl FileLists {
 pub async fn files(git: &Git, base: &str, target: &str, how: &How) -> Result<Vec<FileEntry>> {
     let mut call: Vec<&str> = vec!["diff-tree"];
     call.extend_from_slice(&DETECT);
-    if how.ignore_ws {
-        call.push("-w");
-    }
+    call.extend(how.ignore_ws.flag());
     call.extend_from_slice(&["--raw", "--numstat", "-z", base, target]);
 
     Ok(parse_files(&git.text(&call).await?))
@@ -164,9 +210,7 @@ pub async fn file(
     let unified = format!("-U{}", how.context);
     let mut call: Vec<&str> = vec!["diff-tree", "-p", "--no-color", "--full-index", &unified];
     call.extend_from_slice(&DETECT);
-    if how.ignore_ws {
-        call.push("-w");
-    }
+    call.extend(how.ignore_ws.flag());
     call.extend_from_slice(&[base, target, "--", path]);
     // A rename is only visible when both sides are in the pathspec.
     if let Some(old) = old_path {
@@ -383,6 +427,33 @@ mod tests {
         assert_eq!(at("new").trailing, Some(8));
         assert_eq!(at("clean").trailing, None);
         assert_eq!(at("old").trailing, None, "a context line is not marked");
+    }
+
+    /// Gerrit's TRAILING level: spaces at the end go, a new indentation
+    /// stays.
+    #[tokio::test]
+    async fn the_trailing_level_ignores_only_the_end_of_a_line() {
+        let repo = two_commits(
+            &[("end.c", "a\n"), ("lead.c", "b\n")],
+            &[("end.c", "a  \n"), ("lead.c", "  b\n")],
+        )
+        .await;
+        let git = Git::discover(repo.path()).await.unwrap();
+        let listed = |level| {
+            let git = &git;
+            async move {
+                let how = How {
+                    ignore_ws: level,
+                    ..How::default()
+                };
+                let files = files(git, "HEAD^", "HEAD", &how).await.unwrap();
+                files.into_iter().map(|f| f.path).collect::<Vec<_>>()
+            }
+        };
+
+        assert_eq!(listed(IgnoreWs::None).await, ["end.c", "lead.c"]);
+        assert_eq!(listed(IgnoreWs::Trailing).await, ["lead.c"]);
+        assert!(listed(IgnoreWs::All).await.is_empty());
     }
 
     #[tokio::test]
