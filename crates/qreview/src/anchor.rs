@@ -31,6 +31,13 @@ pub struct Placed {
     /// True when the place is gone. The remark then stands at the top of
     /// the file it was written on, never on a line nobody chose.
     pub lost: bool,
+    /// The characters the range covers on its first and its last line. Kept
+    /// only where the lines did not move: elsewhere the line that ends the
+    /// range may differ, and the whole lines are marked instead.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_char: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end_char: Option<usize>,
 }
 
 /// Place every comment of a review in the patch set being read.
@@ -99,10 +106,17 @@ impl Files {
 
 async fn one(git: &Git, comment: &Comment, rev: &str, base: &str, read: &mut Files) -> Placed {
     let side = comment.anchor.as_ref().map_or(Side::New, |a| a.side);
+    let placed = locate(git, comment, rev, base, read).await;
+    let still = placed.line.is_some() && !placed.moved;
+    let chars = |of: fn(&crate::store::model::Anchor) -> Option<usize>| {
+        comment.anchor.as_ref().and_then(of).filter(|_| still)
+    };
 
     Placed {
         side,
-        ..locate(git, comment, rev, base, read).await
+        start_char: chars(|a| a.start_char),
+        end_char: chars(|a| a.end_char),
+        ..placed
     }
 }
 
@@ -172,6 +186,8 @@ fn nowhere(id: String) -> Placed {
         end_line: None,
         moved: false,
         lost: false,
+        start_char: None,
+        end_char: None,
     }
 }
 
@@ -184,6 +200,8 @@ fn gone(id: String) -> Placed {
         end_line: None,
         moved: false,
         lost: true,
+        start_char: None,
+        end_char: None,
     }
 }
 
@@ -195,6 +213,8 @@ fn found(id: String, line: usize, span: usize, moved: bool) -> Placed {
         end_line: Some(line + span),
         moved,
         lost: false,
+        start_char: None,
+        end_char: None,
     }
 }
 

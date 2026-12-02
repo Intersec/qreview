@@ -35,6 +35,11 @@ test('a thread of Gerrit holds its replies, and says it waits', async ({ page })
   await expect(page.locator('.posted-box', { hasText: 'At the first error.' })).toHaveCount(1);
 });
 
+test('a thread on a range marks the characters it covers', async ({ page }) => {
+  const cell = page.locator('td.code-cell[data-side="new"][data-line="3"]');
+  await expect(cell.locator('.in-range')).toHaveText('for');
+});
+
 test('a resolved thread folds, and opens on a click', async ({ page }) => {
   const thread = page.locator('.posted-box', { hasText: 'Rename this function.' });
 

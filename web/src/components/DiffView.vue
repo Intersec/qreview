@@ -741,8 +741,32 @@ function atPosted(row: Row | null, column: Side): PostedComment[] {
     if (!placed || placed.lost || placed.side !== column) {
       return false;
     }
-    return placed.line === line;
+    // Under the last line of its range, as Gerrit puts it.
+    return (placed.endLine ?? placed.line) === line;
   });
+}
+
+/// The lines and characters that a remark of Gerrit covers, if it covers
+/// more than its line.
+function postedRange(remark: PostedComment): Picked | null {
+  if (remark.file !== props.diff.path || remark.line === null) {
+    return null;
+  }
+  const placed = props.postedPlacement(remark.id);
+  if (!placed || placed.lost || placed.line === null) {
+    return null;
+  }
+  const end = Math.max(placed.line, placed.endLine ?? placed.line);
+  if (end === placed.line && placed.startChar === undefined) {
+    return null;
+  }
+  return {
+    side: placed.side,
+    start: placed.line,
+    end,
+    startChar: placed.startChar,
+    endChar: placed.endChar,
+  };
 }
 
 /// The lines a comment covers in the patch set being read.
@@ -784,6 +808,12 @@ const drawn = computed<Picked[]>(() => {
         startChar: comment.anchor?.startChar ?? undefined,
         endChar: comment.anchor?.endChar ?? undefined,
       });
+    }
+  }
+  for (const remark of props.posted) {
+    const range = postedRange(remark);
+    if (range) {
+      out.push(range);
     }
   }
   return out;
@@ -982,7 +1012,8 @@ const threadsInFile = computed(() => {
     const placed =
       remark.file === props.diff.path && remark.line !== null && props.postedPlacement(remark.id);
     if (placed && !placed.lost && placed.line !== null) {
-      places.push({ side: placed.side, start: placed.line, end: placed.line });
+      const end = Math.max(placed.line, placed.endLine ?? placed.line);
+      places.push({ side: placed.side, start: placed.line, end });
     }
   }
 
