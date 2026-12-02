@@ -1278,8 +1278,17 @@ async fn posted(
         _ => None,
     };
     let base = session.base_of(&rev, &against).await?;
+    // The patch set on the right, so that the threads of older ones that
+    // still wait are carried to it.
+    let number = session
+        .patch_sets(&key)
+        .await
+        .ok()
+        .and_then(|sets| sets.into_iter().find(|set| set.commit == rev))
+        .map(|set| set.number);
     let (comments, placed) =
-        crate::gerrit::posted::on_screen(&session.git, found, &rev, &base, left.as_deref()).await;
+        crate::gerrit::posted::on_screen(&session.git, found, &rev, &base, left.as_deref(), number)
+            .await;
 
     Ok(Json(Posted { comments, placed }))
 }

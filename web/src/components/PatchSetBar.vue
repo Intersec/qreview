@@ -62,15 +62,26 @@ function label(set: PatchSet): string {
 /// the screen holds none. A remark shows only on its own version, so the
 /// reader of a newer one sees nothing and must be told where they are. A
 /// newer version is never offered: it would stand on the left, and Gerrit
-/// reads a version only against an older one.
+/// reads a version only against an older one. A thread that waits is
+/// carried to the newer versions, so a version whose threads all wait is
+/// no reason to speak.
 const elsewhere = computed(() => {
   const shown = target.value;
   if (!shown || shown.posted) {
     return undefined;
   }
-  const older = props.sets.filter((s) => s.number < shown.number && s.posted > 0);
+  const older = props.sets.filter((s) => s.number < shown.number && hidden(s) !== null);
   return older[older.length - 1];
 });
+
+/// The threads of an older version that the version on the screen does not
+/// show: over REST, the resolved ones; over ssh, all of them.
+function hidden(set: PatchSet): string | null {
+  if (set.unresolved === undefined) {
+    return remarkCount([set]);
+  }
+  return remarkCount([{ ...set, posted: set.posted - set.unresolved, unresolved: 0 }]);
+}
 
 const showing = computed(() => elsewhere.value && props.against === `ps:${elsewhere.value.number}`);
 
@@ -138,8 +149,8 @@ function pickTarget(value: string) {
     </span>
 
     <span v-if="elsewhere && !showing" class="elsewhere">
-      Gerrit holds {{ remarkCount([elsewhere]) }} on Patchset {{ elsewhere.number }}, and none on
-      this version.
+      Gerrit holds {{ hidden(elsewhere) }} on Patchset {{ elsewhere.number }}, and none on this
+      version.
       <button
         type="button"
         class="chip"

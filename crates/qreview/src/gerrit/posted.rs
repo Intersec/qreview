@@ -46,31 +46,48 @@ pub async fn of_change(git: &Git, change: &super::Change) -> Vec<Posted> {
 
 /// The remarks of the two versions on the screen, each placed in its column.
 ///
-/// Gerrit shows a remark on the patch set it was posted on and nowhere else,
-/// and so does this: a remark of another version speaks of code that is not
-/// on the screen. `rev` is the version on the right, and `base` what it is
-/// read against. `left` is that version, when it is one: a remark on the
-/// parent side then has no column.
+/// Gerrit shows a remark on the patch set it was posted on, and so does
+/// this. `rev` is the version on the right, and `base` what it is read
+/// against. `left` is that version, when it is one: a remark on the parent
+/// side then has no column.
+///
+/// One more rule of Gerrit: a thread of an older patch set that still waits
+/// is carried to the version on the right, so that nobody forgets it.
+/// `number` is the patch set of `rev`. Over ssh no thread has a state, so
+/// none is carried.
 pub async fn on_screen(
     git: &Git,
     found: Vec<Posted>,
     rev: &str,
     base: &str,
     left: Option<&str>,
+    number: Option<usize>,
 ) -> (Vec<PostedComment>, Vec<Placed>) {
+    let waiting = waiting_threads(&found);
     let mut wire = Vec::new();
     let mut right_side = Vec::new();
     let mut left_side = Vec::new();
 
-    for posted in found {
+    for mut posted in found {
         let on_parent = posted
             .placeable
             .anchor
             .as_ref()
             .is_some_and(|anchor| anchor.side == Side::Old);
-        if posted.placeable.commit == rev && !(on_parent && left.is_some()) {
+        let commit = posted.placeable.commit.as_str();
+        let older = number.is_some_and(|n| posted.wire.patch_set < n);
+        // A remark on the whole change stands in no file of a version.
+        let on_change = posted.wire.file == commitmsg::PATH && posted.wire.line.is_none();
+        let ported = older
+            && commit != rev
+            && left != Some(commit)
+            && !on_change
+            && waiting.contains(&posted.wire.thread);
+
+        if (commit == rev || ported) && !(on_parent && left.is_some()) {
+            posted.wire.ported = ported;
             right_side.push(posted.placeable);
-        } else if left == Some(posted.placeable.commit.as_str()) && !on_parent {
+        } else if left == Some(commit) && !on_parent {
             left_side.push(posted.placeable);
         } else {
             continue;
@@ -79,7 +96,8 @@ pub async fn on_screen(
     }
 
     // Each remark reads the version it was posted on, whatever column that
-    // version stands in.
+    // version stands in. A carried remark is found again on the right by
+    // its line and its context, or it stands at the top of its file.
     let mut placed = anchor::place_all(git, &right_side, rev, base).await;
     if let Some(left) = left {
         let on_left = anchor::place_all(git, &left_side, left, left).await;
@@ -90,6 +108,25 @@ pub async fn on_screen(
     }
 
     (wire, placed)
+}
+
+/// The threads whose newest remark waits for an answer, the rule of Gerrit.
+fn waiting_threads(found: &[Posted]) -> std::collections::HashSet<String> {
+    let mut newest: std::collections::HashMap<&str, &PostedComment> = Default::default();
+    for posted in found {
+        let wire = &posted.wire;
+        let newer = newest
+            .get(wire.thread.as_str())
+            .is_none_or(|known| known.updated <= wire.updated);
+        if newer {
+            newest.insert(&wire.thread, wire);
+        }
+    }
+    newest
+        .into_iter()
+        .filter(|(_, wire)| wire.unresolved == Some(true))
+        .map(|(thread, _)| thread.to_owned())
+        .collect()
 }
 
 async fn one(
@@ -213,6 +250,7 @@ async fn build(git: &Git, remark: Remark<'_>) -> Posted {
         in_reply_to: remark.in_reply_to,
         unresolved: remark.unresolved,
         updated: remark.updated,
+        ported: false,
     };
 
     let (start_char, end_char) = match (lines, remark.range) {
@@ -378,7 +416,7 @@ mod tests {
 
         // The second version against its parent: the remark of the first
         // speaks of a line that is not on the screen, and Gerrit hides it.
-        let (wire, placed) = on_screen(&git, found, &second, &first, None).await;
+        let (wire, placed) = on_screen(&git, found, &second, &first, None, Some(2)).await;
 
         assert_eq!(wire.len(), 1);
         assert_eq!(wire[0].body, "and this");
@@ -387,13 +425,67 @@ mod tests {
         assert_eq!(placed[0].line, Some(3));
     }
 
+    /// Gerrit carries a thread that waits to the newer patch sets, and
+    /// leaves a resolved one, or a remark on the whole change, where it was.
+    #[tokio::test]
+    async fn a_thread_that_waits_is_carried_to_the_newer_version() {
+        let repo = crate::testutil::build_repo(&[
+            crate::testutil::commit("first").file("a.txt", "one\ntwo\nthree\n"),
+            crate::testutil::commit("second").file("a.txt", "zero\none\nTWO\nthree\n"),
+        ])
+        .await;
+        let git = Git::discover(repo.path()).await.unwrap();
+        let first = repo.sha("HEAD~1").await;
+        let second = repo.sha("HEAD").await;
+        let rest = |id: &str, path: &str, line, unresolved| RestComment {
+            id: id.to_owned(),
+            path: path.to_owned(),
+            patch_set: 1,
+            line,
+            message: id.to_owned(),
+            unresolved: Some(unresolved),
+            ..RestComment::default()
+        };
+        let comments = [
+            rest("waits", "a.txt", Some(3), true),
+            rest("done", "a.txt", Some(1), false),
+            rest("change", PATCHSET_LEVEL, None, true),
+        ];
+        let found = of_rest(
+            &git,
+            &versions(vec![(&first, Vec::new()), (&second, Vec::new())]),
+            &comments,
+        )
+        .await;
+
+        let (wire, placed) = on_screen(&git, found, &second, &first, None, Some(2)).await;
+
+        let ids: Vec<&str> = wire.iter().map(|w| w.id.as_str()).collect();
+        assert_eq!(ids, ["waits"]);
+        assert!(wire[0].ported);
+        assert_eq!(wire[0].patch_set, 1);
+        // Line 3 of the first version is line 4 of the second.
+        let at = placed.iter().find(|p| p.id == "waits").unwrap();
+        assert_eq!((at.side, at.line, at.moved), (Side::New, Some(4), true));
+    }
+
+    #[tokio::test]
+    async fn a_remark_over_ssh_is_never_carried() {
+        let (_repo, git, first, second, found) = two_versions().await;
+
+        // Over ssh no thread has a state, so none is carried.
+        let (wire, _) = on_screen(&git, found, &second, &first, None, Some(2)).await;
+
+        assert!(wire.iter().all(|w| !w.ported));
+    }
+
     #[tokio::test]
     async fn a_remark_of_the_version_read_against_stands_on_the_left() {
         let (_repo, git, first, second, found) = two_versions().await;
 
         // The second version has rewritten line 2. The first is the left
         // column, and line 2 is there, where the remark was posted.
-        let (wire, placed) = on_screen(&git, found, &second, &first, Some(&first)).await;
+        let (wire, placed) = on_screen(&git, found, &second, &first, Some(&first), Some(2)).await;
 
         assert_eq!(wire.len(), 2);
         let left = placed.iter().find(|p| p.id == wire[0].id).unwrap();
@@ -653,7 +745,7 @@ mod tests {
 
         // The remark on the parent stands in the left column, on the line
         // that the change removed.
-        let (_, placed) = on_screen(&git, found, &head, &parent, None).await;
+        let (_, placed) = on_screen(&git, found, &head, &parent, None, None).await;
         let on_parent = placed.iter().find(|p| p.id == "p1").unwrap();
         assert_eq!(on_parent.side, Side::Old);
         assert_eq!(on_parent.line, Some(2));

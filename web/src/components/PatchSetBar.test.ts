@@ -33,8 +33,8 @@ function set(number: number, over: Partial<PatchSet> = {}): PatchSet {
 }
 
 /// Patch set 1 on the server with three remarks, and the local commit.
-function bar(against?: string, current?: number) {
-  const sets = [set(1, { posted: 3 }), set(2, { origin: 'local', gerritRef: undefined })];
+function bar(against?: string, current?: number, first: Partial<PatchSet> = { posted: 3 }) {
+  const sets = [set(1, first), set(2, { origin: 'local', gerritRef: undefined })];
   return mount(PatchSetBar, { props: { sets, current, against, gerrit: GERRIT, parents: [] } });
 }
 
@@ -56,6 +56,18 @@ describe('the remarks of another version', () => {
     expect(wrapper.find('.elsewhere').text()).toContain('Gerrit holds 3 comments on Patchset 1');
     wrapper.find('.elsewhere button').trigger('click');
     expect(wrapper.emitted('open')).toEqual([[2, 'ps:1']]);
+  });
+
+  it('names only the resolved threads, because the others are carried here', () => {
+    const wrapper = bar(undefined, undefined, { posted: 3, unresolved: 1 });
+
+    expect(wrapper.find('.elsewhere').text()).toContain('Gerrit holds 2 resolved on Patchset 1');
+  });
+
+  it('says nothing when every thread there waits, and is carried here', () => {
+    const wrapper = bar(undefined, undefined, { posted: 2, unresolved: 2 });
+
+    expect(wrapper.find('.elsewhere').exists()).toBe(false);
   });
 
   it('says nothing once that version is on the left', () => {

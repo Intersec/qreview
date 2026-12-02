@@ -1324,10 +1324,12 @@ Gerrit shows it:
 | The patch set on the left | The left column, on its line |
 | Neither | Not in this diff |
 
-So a reader of a newer version sees none of the remarks of an older one. Each
-patch set carries the count of its remarks. If an older version holds remarks
-and the version on the right holds none, the patch set bar names that version.
-It offers to read the right one against it.
+So over ssh, a reader of a newer version sees none of the remarks of an older
+one. Each patch set carries the count of its remarks. If an older version holds
+remarks and the version on the right holds none, the patch set bar names that
+version. It offers to read the right one against it. With REST, an older
+version holds that way only its resolved threads, because section 6.8 carries
+the others to the right.
 
 A remark of another version speaks of code that is not on the screen, the
 rule of section 5.4. It is anchored on its own version by the rules of
@@ -1466,7 +1468,9 @@ GET /a/changes/myproject~12321/drafts      # the drafts of the reader
 
 The drafts are not shown as remarks of Gerrit. A draft that qreview sent is a remark of the store, and its id says whether Gerrit still holds it as a draft (section 5.8).
 
-Each comment carries an `id`, `in_reply_to`, `unresolved`, a side, a line or a range, a patch set, an author and a date. The table of what the ssh answer misses (section 6.3) no longer applies. The placement rules of section 6.3 still hold: a remark shows on the version it was posted on.
+Each comment carries an `id`, `in_reply_to`, `unresolved`, a side, a line or a range, a patch set, an author and a date. The table of what the ssh answer misses (section 6.3) no longer applies. The placement rules of section 6.3 still hold: a remark shows on the version it was posted on, with one exception below.
+
+**An unresolved thread is carried to the newer patch sets**, as Gerrit ports it. A thread of an older patch set than the version on the right, whose last comment is unresolved, shows in the right column with `ported: true`, and its card says "From patch set N". It is placed by the rules of section 5.3, so it follows its line, or stands at the top of its file when the line is gone. A thread of the version on the left stays on the left. A remark on the whole change is not carried, and neither is a remark on the parent side when another version stands on the left. Over ssh no thread has a state, so none is carried.
 
 **Each patch set counts its threads**, as Gerrit counts them: `posted` is the number of threads that open on it, and `unresolved` the number of those that wait. Over ssh, each remark counts as a thread, and `unresolved` is absent.
 
@@ -1604,7 +1608,7 @@ All routes are under `/api`, all answers but a blob are JSON, all errors carry
 | `GET /api/changes/:key/rendered?ps=2&base=parent&file=...` | A Markdown or AsciiDoc file of the version read, as HTML, with the marks of its diff against the base. See section 3.8 |
 | `GET /api/changes/:key/blob?ps=2&path=...` | An image in the tree of the version read, for a rendered file. Raw bytes, not JSON. See section 3.8 |
 | `GET /api/changes/:key/patchsets` | The versions of the change, oldest first, and the change on Gerrit: its number, URL, project, branch, status, topic and owner |
-| `GET /api/changes/:key/posted?ps=2&base=ps:1` | The remarks already on Gerrit on the two versions read, each placed in its column. Over REST, each one carries the `id` of Gerrit, `thread` (the id of the remark that opens its thread), `inReplyTo`, `unresolved` and `updated`. Over ssh, the id is made from the place, `thread` is that id, and the other three are null. A remark on the `PARENT` side stands in the left column, and has no column when another version is on the left. A placement on a range carries `startChar` and `endChar` while its lines have not moved. See sections 6.3 and 6.8 |
+| `GET /api/changes/:key/posted?ps=2&base=ps:1` | The remarks already on Gerrit on the two versions read, each placed in its column. Over REST, each one carries the `id` of Gerrit, `thread` (the id of the remark that opens its thread), `inReplyTo`, `unresolved` and `updated`. Over ssh, the id is made from the place, `thread` is that id, and the other three are null. A remark on the `PARENT` side stands in the left column, and has no column when another version is on the left. A remark of an older patch set whose thread waits stands on the right with `ported: true`. A placement on a range carries `startChar` and `endChar` while its lines have not moved. See sections 6.3 and 6.8 |
 | `GET /api/changes/:key/mergelist` | The commits a merge brings in |
 | `GET /api/comments` | Every comment of the session, in reading order |
 | `GET /api/update` | Whether a newer qreview is out. Empty when nothing answers |
