@@ -35,3 +35,17 @@ export function threadsByFile(remarks: readonly PostedComment[]): Map<string, nu
   }
   return new Map([...seen].map(([file, threads]) => [file, threads.size]));
 }
+
+/// What ssh does not give, said where the reader sees the remarks. Null when
+/// REST answered, or when there is no remark.
+export function sshNote(sets: readonly PatchSet[]): string | null {
+  const posted = sets.some((set) => (set.posted ?? 0) > 0);
+  const rest = sets.some((set) => set.unresolved !== undefined);
+  if (!posted || rest) {
+    return null;
+  }
+  return (
+    'Read over ssh, which gives no side, range or state: each remark stands on the new side, ' +
+    'and no thread is carried to a newer patch set. Set gerrit.auth.command to read them over REST.'
+  );
+}

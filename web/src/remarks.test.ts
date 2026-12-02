@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PatchSet, PostedComment } from '@/api/types';
-import { remarkCount, threadsByFile } from './remarks';
+import { remarkCount, sshNote, threadsByFile } from './remarks';
 
 function set(posted: number, unresolved?: number): PatchSet {
   return {
@@ -62,5 +62,16 @@ describe('the threads of each file', () => {
 
     expect(counts.get('net.c')).toBe(2);
     expect(counts.get('ws.c')).toBe(1);
+  });
+});
+
+describe('the note on ssh', () => {
+  it('says what REST would add when only ssh answered', () => {
+    expect(sshNote([set(2)])).toContain('gerrit.auth.command');
+  });
+
+  it('says nothing over REST, or with no remark', () => {
+    expect(sshNote([set(2, 1)])).toBeNull();
+    expect(sshNote([set(0)])).toBeNull();
   });
 });

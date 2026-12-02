@@ -1315,6 +1315,10 @@ The ssh answer gives a file, a line, an author and a text, and nothing else:
 | A reply link | Two remarks on one line are a thread, in the order given |
 | A timestamp | Shows the patch set instead |
 
+The change info says that the remarks came over ssh, and that
+`gerrit.auth.command` lets qreview read them over REST, with their side, their
+range and their state.
+
 A remark shows on the version it was posted on and nowhere else, the way
 Gerrit shows it:
 
