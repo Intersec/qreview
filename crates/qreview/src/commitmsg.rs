@@ -51,6 +51,8 @@ pub fn entry(old: &str, new: &str) -> FileEntry {
         binary: false,
         added,
         removed,
+        old_mode: None,
+        new_mode: None,
     }
 }
 

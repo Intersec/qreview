@@ -548,6 +548,8 @@ mod tests {
             binary: false,
             added: 0,
             removed: 0,
+            old_mode: None,
+            new_mode: None,
         }
     }
 

@@ -203,21 +203,37 @@ fn parse_files(out: &str) -> Vec<FileEntry> {
     let mut entries = parse_numstat(&mut fields);
 
     for entry in &mut entries {
-        if let Some((status, old, _)) = statuses.iter().find(|(_, _, path)| *path == entry.path) {
-            entry.status = *status;
-            entry.old_path = old.clone();
+        if let Some(raw) = statuses.iter().find(|raw| raw.path == entry.path) {
+            entry.status = raw.status;
+            entry.old_path = raw.old_path.clone();
+            if let Some((old, new)) = &raw.modes {
+                entry.old_mode = Some(old.clone());
+                entry.new_mode = Some(new.clone());
+            }
         }
     }
     entries
 }
 
+/// One record of `--raw`.
+struct Raw {
+    status: FileStatus,
+    old_path: Option<String>,
+    path: String,
+    /// The old and the new mode, when the change alters it.
+    modes: Option<(String, String)>,
+}
+
 /// `:100644 100644 <sha> <sha> R100`, then the paths of that file.
-fn parse_raw<'a>(
-    fields: &mut std::iter::Peekable<impl Iterator<Item = &'a str>>,
-) -> Vec<(FileStatus, Option<String>, String)> {
+fn parse_raw<'a>(fields: &mut std::iter::Peekable<impl Iterator<Item = &'a str>>) -> Vec<Raw> {
     let mut out = Vec::new();
 
     while let Some(info) = fields.next_if(|field| field.starts_with(':')) {
+        let mut words = info[1..].split(' ');
+        let (old_mode, new_mode) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
+        // An added or a deleted file has a mode of zeros on the other side.
+        let modes = (old_mode != new_mode && old_mode != "000000" && new_mode != "000000")
+            .then(|| (old_mode.to_owned(), new_mode.to_owned()));
         // The status is the last word of the line, `R` and `C` with a score.
         let code = info.rsplit(' ').next().unwrap_or("");
         let status = match code.as_bytes().first() {
@@ -229,13 +245,18 @@ fn parse_raw<'a>(
         };
 
         let first = fields.next().unwrap_or("").to_owned();
-        match status {
+        let (old_path, path) = match status {
             FileStatus::Renamed | FileStatus::Copied => {
-                let new = fields.next().unwrap_or("").to_owned();
-                out.push((status, Some(first), new));
+                (Some(first), fields.next().unwrap_or("").to_owned())
             }
-            _ => out.push((status, None, first)),
-        }
+            _ => (None, first),
+        };
+        out.push(Raw {
+            status,
+            old_path,
+            path,
+            modes,
+        });
     }
     out
 }
@@ -271,6 +292,8 @@ fn parse_numstat<'a>(
             binary,
             added: added.parse().unwrap_or(0),
             removed: removed.parse().unwrap_or(0),
+            old_mode: None,
+            new_mode: None,
         });
     }
     entries
@@ -312,6 +335,36 @@ mod tests {
             .await
             .unwrap()
             .expect("the change must touch the file")
+    }
+
+    /// Gerrit shows the old and the new mode of a file, so a file whose
+    /// only change is its mode has something to show.
+    #[tokio::test]
+    async fn a_change_of_mode_names_both_modes() {
+        let repo = build_repo(&[
+            commit("one")
+                .file("run.sh", "echo hi\n")
+                .file("b.txt", "b\n"),
+            commit("two").file("b.txt", "B\n"),
+        ])
+        .await;
+        repo.git(&["update-index", "--chmod=+x", "run.sh"]).await;
+        repo.git(&["commit", "-q", "--amend", "--no-edit"]).await;
+
+        let (_, entries) = head_files(&repo).await;
+        let run = entries.iter().find(|e| e.path == "run.sh").unwrap();
+        assert_eq!(run.old_mode.as_deref(), Some("100644"));
+        assert_eq!(run.new_mode.as_deref(), Some("100755"));
+        let other = entries.iter().find(|e| e.path == "b.txt").unwrap();
+        assert_eq!(
+            (other.old_mode.as_ref(), other.new_mode.as_ref()),
+            (None, None)
+        );
+
+        let diff = head_diff(&repo, "run.sh").await;
+        assert!(diff.hunks.is_empty());
+        assert_eq!(diff.file.old_mode.as_deref(), Some("100644"));
+        assert_eq!(diff.file.new_mode.as_deref(), Some("100755"));
     }
 
     #[tokio::test]

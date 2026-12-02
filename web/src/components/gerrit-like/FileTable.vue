@@ -5,6 +5,7 @@ import { COMMIT_MSG } from '@/diff/paths';
 import { group } from '@/diff/tree';
 import LoadingVeil from '../LoadingVeil.vue';
 import type { FileEntry } from '@/api/types';
+import { modeChange } from '@/modes';
 
 /// Absent where no review provides it, as in a test of this list alone.
 const threads = inject(THREADS, null);
@@ -117,7 +118,14 @@ defineExpose({ focusFilter: () => box.value?.focus() });
             @click.stop="emit('open', file.entry.path)"
           >
             <span v-if="folder.dir" class="file-dir">{{ folder.dir }}/</span
-            ><span class="file-name">{{ file.name }}</span>
+            ><span class="file-name">{{ file.name }}</span
+            ><span
+              v-if="modeChange(file.entry)"
+              class="quiet file-mode"
+              :title="modeChange(file.entry)!"
+            >
+              mode</span
+            >
           </button>
           <span class="file-comments">
             <span

@@ -79,6 +79,9 @@ export interface FileEntry {
   binary: boolean;
   added: number;
   removed: number;
+  /// The modes of git, set only when the change alters the mode.
+  oldMode?: string;
+  newMode?: string;
 }
 
 export type RowKind = 'context' | 'add' | 'remove';

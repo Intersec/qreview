@@ -159,6 +159,12 @@ pub struct FileEntry {
     pub binary: bool,
     pub added: usize,
     pub removed: usize,
+    /// The modes of git, such as `100644` and `100755`. Set only when the
+    /// change alters the mode, as Gerrit shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_mode: Option<String>,
 }
 
 /// The comments of one change, in the order a review reads them.
