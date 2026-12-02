@@ -61,6 +61,13 @@ describe('the change info', () => {
     expect(text).toContain('3 comments on Gerrit, on Patchset 1, Patchset 3');
   });
 
+  it('says that the remarks came over ssh, and what REST adds', () => {
+    const wrapper = mount(ChangeInfo, { props: { gerrit: GERRIT, sets: sets(2) } });
+
+    expect(wrapper.find('.ssh-note').text()).toContain('over ssh');
+    expect(wrapper.find('.ssh-note').attributes('title')).toContain('gerrit.auth.command');
+  });
+
   it('shows nothing for a change the server does not know', () => {
     expect(mount(ChangeInfo, { props: { gerrit: null, sets: [] } }).html()).not.toContain('dl');
   });

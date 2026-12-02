@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { ChangeSummary, GerritChange, PatchSet } from '@/api/types';
-import { remarkCount } from '@/remarks';
+import { remarkCount, sshNote } from '@/remarks';
 
 const props = defineProps<{
   /// The change on the server. Without one, the line of the classic layout
@@ -29,6 +29,7 @@ const status = computed(() => {
 
 /// The threads of the change, every version together, as Gerrit counts them.
 const posted = computed(() => remarkCount(props.sets));
+const ssh = computed(() => sshNote(props.sets));
 
 /// Where those remarks are, so the reader knows which version to open.
 const where = computed(() =>
@@ -67,7 +68,10 @@ const where = computed(() =>
         </div>
         <div>
           <dt>Comments</dt>
-          <dd v-if="posted">{{ posted }} on Gerrit, on {{ where }}</dd>
+          <dd v-if="posted">
+            {{ posted }} on Gerrit, on {{ where }}
+            <span v-if="ssh" class="quiet ssh-note" :title="ssh">· over ssh</span>
+          </dd>
           <dd v-else class="quiet">none on Gerrit</dd>
         </div>
       </template>
