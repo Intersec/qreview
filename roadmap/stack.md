@@ -1463,3 +1463,21 @@ A known miss: when the reader clicks Rebase in the interface of Gerrit, Gerrit c
 - **`--replace`, which takes the dropped commit out of the chain.** Its threads would come back to `<old>` first. A patch set would disappear from the review, which Gerrit never does.
 - **A command that clears the next version.** Two steps for the agent, and one more command in the CLI and the procedure.
 - **Replace a next version that `HEAD` no longer reaches, without a flag.** It also removes a patch set, and an agent that names the wrong `--from` cuts a live version out of the chain.
+
+## 2026-11-23 — The page shows the change the way Gerrit does
+
+A reader of a rebased series opened the local version and saw no Gerrit remark. The remarks were on patch set 1, and the page did not say so. The patch set sat in a dropdown under the name `Local`.
+
+**Decision.** Four changes to the page, with the layout of the change page of Gerrit:
+
+- A Change Info block shows the number with its link, the status and the owner. It also shows the repository and branch, the topic, and the count of the remarks.
+- The patch sets are called `Patchset N`, the Gerrit word, and each one carries the count of its remarks.
+- If an older version holds remarks and the version on the right holds none, the patch set bar names that version. It offers to read the right one against it.
+- Each file in the list shows the count of the Gerrit remarks on the versions on the screen.
+
+The API gets two read-only fields, both read from the ssh answer that qreview already has. No new query is sent:
+
+- `posted` on each patch set of `GET /api/changes/:key/patchsets`.
+- `project`, `topic` and `owner` on the `gerrit` block of the same answer.
+
+Nothing is removed or renamed. Nothing in the storage format or the export moves.

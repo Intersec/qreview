@@ -278,6 +278,15 @@ export const useReview = defineStore('review', () => {
     return counts;
   });
 
+  /// How many Gerrit remarks sit in each file of the versions on the screen.
+  const postedInFile = computed(() => {
+    const counts = new Map<string, number>();
+    for (const remark of posted.value.comments) {
+      counts.set(remark.file, (counts.get(remark.file) ?? 0) + 1);
+    }
+    return counts;
+  });
+
   const countOf = computed(() => {
     const counts = new Map<string, number>();
     for (const change of withThreads.value) {
@@ -1421,6 +1430,7 @@ export const useReview = defineStore('review', () => {
     gerritReading,
     batchSize,
     inFile,
+    postedInFile,
     place,
     loadingFiles,
     loadingDiff,
