@@ -139,6 +139,8 @@ export interface Ui {
   theme: string;
   /// The bundled themes and the themes of the user that loaded, by name.
   themes: Record<string, Theme>;
+  /// `classic`, or `gerrit-like` for the change page of Gerrit.
+  layout: string;
 }
 
 /// A theme file of the user, as the server read and checked it.

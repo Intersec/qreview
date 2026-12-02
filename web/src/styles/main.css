@@ -2141,6 +2141,10 @@ button.version:hover {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The line of the classic layout keeps its height in the column. */
+.change-line {
+  flex: none;
+}
 /*
  * What Gerrit knows of the change, laid out as its Change Info: a label in
  * the quiet ink, then the value. One line, which wraps on a narrow window.

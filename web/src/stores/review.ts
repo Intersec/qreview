@@ -69,7 +69,7 @@ function touchesTheDiff(patch: object): boolean {
 
 /// A thread of Gerrit as a remark, so that every count and the dialog of
 /// Fix read it as they read a remark of the reader. Its id is `gerrit:<id>`.
-function asRemark(thread: GerritThread): Comment {
+export function asRemark(thread: GerritThread): Comment {
   const root = thread.comments.find((c) => c.id === thread.id) ?? thread.comments[0];
   return {
     id: `${GERRIT_PARENT}${thread.id}`,
@@ -138,6 +138,11 @@ export const useReview = defineStore('review', () => {
   /// the next run starts the same way and the command line agrees.
   const config = ref<Config | null>(null);
   const split = computed(() => config.value?.ui.diff === 'side-by-side');
+  /// The change page of Gerrit, rather than the series pane and one diff.
+  const gerritLike = computed(() => config.value?.ui.layout === 'gerrit-like');
+  /// In the Gerrit-like layout, the page of one file rather than the
+  /// change page, as Gerrit has its diff page.
+  const fileView = ref(false);
   const wrap = computed(() => config.value?.diff.wrap ?? false);
   const ignoreWs = computed(() => config.value?.diff.ignoreWhitespace ?? false);
   const mergeList = ref<MergeListItem[]>([]);
@@ -160,6 +165,7 @@ export const useReview = defineStore('review', () => {
           file: filePath.value ?? undefined,
           ps: patchSet.value,
           base: against.value,
+          view: fileView.value && filePath.value !== null ? ('file' as const) : undefined,
         },
   );
 
@@ -402,6 +408,13 @@ export const useReview = defineStore('review', () => {
     } else if (!other && at.file && at.file !== filePath.value) {
       await openFile(at.file);
     }
+
+    // The Gerrit-like layout: the change page with no file open, or the
+    // page of one file.
+    if (gerritLike.value && !at.file && filePath.value !== null) {
+      closeFile();
+    }
+    fileView.value = gerritLike.value && at.view === 'file' && filePath.value !== null;
   }
 
   /** Load the next batch. It only appends, so nothing already read moves. */
@@ -418,6 +431,8 @@ export const useReview = defineStore('review', () => {
   async function openChange(key: string, prefer?: string) {
     await guard(async () => {
       changeKey.value = key;
+      // Another change opens on its change page, as on Gerrit.
+      fileView.value = false;
       mergeList.value = [];
       patchSet.value = undefined;
       against.value = undefined;
@@ -465,8 +480,12 @@ export const useReview = defineStore('review', () => {
         return;
       }
 
+      // In the Gerrit-like layout no file opens by itself: the file table shows
+      // the whole list, as Gerrit does, and the reader opens a row. A place
+      // that names a file, such as a link or a jump to a comment, still
+      // opens it.
       const wanted = prefer ? files.value.find((f) => f.path === prefer && !f.binary) : undefined;
-      const first = wanted ?? files.value.find((f) => !f.binary);
+      const first = wanted ?? (gerritLike.value ? undefined : files.value.find((f) => !f.binary));
       if (first) {
         await openFile(first.path);
       }
@@ -525,6 +544,21 @@ export const useReview = defineStore('review', () => {
         diff.value = read;
       }
     });
+  }
+
+  /// Close the diff that is open. The file table then shows no diff.
+  /// Open the page of one file, as Gerrit opens its diff page.
+  async function openFilePage(path: string) {
+    fileView.value = true;
+    if (path !== filePath.value) {
+      await openFile(path);
+    }
+  }
+
+  function closeFile() {
+    filePath.value = null;
+    diff.value = null;
+    fileView.value = false;
   }
 
   async function loadMergeList() {
@@ -1431,6 +1465,10 @@ export const useReview = defineStore('review', () => {
     batchSize,
     inFile,
     postedInFile,
+    closeFile,
+    openFilePage,
+    gerritLike,
+    fileView,
     place,
     loadingFiles,
     loadingDiff,

@@ -1657,10 +1657,11 @@ number the server put in the file list would not be.
 The address bar says where the reader is:
 
 ```
-#change=<key>&file=<path>&ps=<n>&base=<base>
+#change=<key>&file=<path>&ps=<n>&base=<base>&view=file
 ```
 
-`file`, `ps` and `base` are there only when they say something. A path keeps
+`file`, `ps`, `base` and `view` are there only when they say something.
+`view=file` is the page of one file in the Gerrit-like layout (section 8.3). A path keeps
 its slashes and `ps:2` its colon, because neither one means anything in a
 fragment; every other character is escaped, so a file with a `&` in its name
 comes back whole.
@@ -1681,6 +1682,33 @@ not two.
 
 A fragment that names a change the series does not hold is not a failure. The
 newest change opens, the way a run with no fragment starts.
+
+### 8.3 The Gerrit-like layout
+
+`ui.layout: gerrit-like` lays the page out as Gerrit does, with its two pages.
+
+**The change page.** Three boxes on top: the Change Info, the whole commit
+message, and the relation chain. Then the patch set bar, and two tabs, Files
+and Comments. No file opens by itself.
+
+- **Files** is a table with the columns of Gerrit: the path, the comments,
+  the size and the lines. A click on a row opens its diff under the row, and
+  a second click closes it. A click on the name of the file opens its page.
+- **Comments** lists every thread of the change, every patch set together,
+  by file: the threads of Gerrit, which only REST gives, and the remarks of
+  the review. Unresolved shows those that wait, and All the resolved ones
+  too. It opens on Unresolved when something waits. A click on a row opens
+  the page of its file, on the remark.
+
+**The page of one file.** The diff page of Gerrit. On top, the number of the
+change, its subject, and a picker of the files of the change; on the right,
+`File X of N` with Prev, Up and Next. Under it, the patch set bar, then the
+diff. `[` and `]` walk the files, and `u` goes up to the change page, where
+the file stays open under its row. The page is `view=file` in the fragment,
+so Back returns to the change page.
+
+The classic layout has neither page: its series pane and its one diff stay
+as they are.
 
 ### 8.3 Events
 
@@ -1916,7 +1944,7 @@ Four layers, the later one wins:
     "batchSize": 5,
     "integrationBranch": null
   },
-  "ui": { "diff": "unified", "theme": "system" },
+  "ui": { "diff": "unified", "theme": "system", "layout": "classic" },
   "update": { "url": "https://api.github.com/…/releases/latest", "token": null },
   "diff": {
     "context": 10,
@@ -2013,6 +2041,10 @@ only: `config.json` cannot hold it.
 If `.qreview.json` names a loaded theme, it wins over the panel, as for
 `ui.diff`. The choice of the panel is saved, but it does not show in that
 repository.
+
+`ui.layout` picks the layout of the page: `classic`, the default, or
+`gerrit-like`, which follows the change page and the diff page of Gerrit
+(section 8.3). A save refuses any other value.
 
 `PUT /api/config` writes the `diff` and `ui` sections into the file of the
 user, and nothing else. It never writes a theme file. The panel sends only

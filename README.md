@@ -98,7 +98,7 @@ second set of habits. `?` lists them in the interface.
 | `r` | Mark the change read, or unread |
 | `v` | Start a range on this line. `j` and `k` grow it |
 | `c` | Write on the line, on the range, or on what the mouse selected |
-| `u` | Show or hide the series |
+| `u` | Show or hide the series. In the Gerrit-like layout, up to the change page |
 | `b` | Show or hide the blame of the left side |
 | `m` | Switch between the unified and the side by side views |
 | `/` | Filter the files |
@@ -253,6 +253,23 @@ port, and the project from the remote URL, and the target branch from
 
 A line of the blame opens the change of its commit on Gerrit, when the server
 holds that commit.
+
+### The Gerrit-like layout
+
+Set **Layout** to Gerrit-like in the preferences (`ui.layout` in
+`config.json`) to read a change the way Gerrit shows it:
+
+- The change page holds the Change Info, the commit message, the relation
+  chain, the patch sets, and two tabs. **Files** lists the files: a click on
+  a row opens its diff under the row, and a click on the name opens the page
+  of the file. **Comments** lists every thread of the change, unresolved or
+  all.
+- The page of one file has the diff alone, with Prev, Up and Next. `[` and
+  `]` walk the files, and `u` goes back up to the change page.
+
+The layout follows the change and diff pages of
+[Gerrit Code Review](https://www.gerritcodereview.com/), an Apache-2.0
+project. qreview shares no code with Gerrit and is not affiliated with it.
 
 ### Review a change from its address
 

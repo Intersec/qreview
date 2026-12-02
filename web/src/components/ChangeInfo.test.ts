@@ -5,7 +5,7 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 import ChangeInfo from './ChangeInfo.vue';
-import type { GerritChange, PatchSet } from '@/api/types';
+import type { ChangeSummary, GerritChange, PatchSet } from '@/api/types';
 
 const GERRIT: GerritChange = {
   number: 12321,
@@ -15,6 +15,20 @@ const GERRIT: GerritChange = {
   status: 'NEW',
   topic: 'net-retry',
   owner: 'Ada',
+};
+
+const CHANGE: ChangeSummary = {
+  key: 'I1',
+  changeId: 'I1',
+  subject: 'net: retry the read',
+  author: 'Ada',
+  commit: 'a'.repeat(40),
+  parents: ['b'.repeat(40)],
+  patchSetCount: 1,
+  commentCount: 0,
+  reviewed: false,
+  isMerge: false,
+  worktree: false,
 };
 
 function sets(...posted: number[]): PatchSet[] {
@@ -49,5 +63,28 @@ describe('the change info', () => {
 
   it('shows nothing for a change the server does not know', () => {
     expect(mount(ChangeInfo, { props: { gerrit: null, sets: [] } }).html()).not.toContain('dl');
+  });
+});
+
+describe('the box of the change page', () => {
+  it('shows the same as the line, under its title', () => {
+    const text = mount(ChangeInfo, {
+      props: { gerrit: GERRIT, sets: sets(2, 0, 1), change: CHANGE, boxed: true },
+    }).text();
+
+    expect(text).toContain('Change Info');
+    expect(text).toContain('12321');
+    expect(text).toContain('3 on Gerrit, on Patchset 1, Patchset 3');
+    expect(text).toContain('aaaaaaaaaaaa');
+  });
+
+  it('says what the clone knows of a change the server does not know', () => {
+    const text = mount(ChangeInfo, {
+      props: { gerrit: null, sets: [], change: CHANGE, boxed: true },
+    }).text();
+
+    expect(text).toContain('not on the server');
+    expect(text).toContain('Ada');
+    expect(text).toContain('aaaaaaaaaaaa');
   });
 });
