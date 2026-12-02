@@ -14,6 +14,8 @@ const emit = defineEmits<{ step: [by: number] }>();
 
 const readable = computed(() => props.files.filter((f) => !f.binary));
 const at = computed(() => readable.value.findIndex((f) => f.path === props.filePath));
+/// The place among every file, a binary one included, as Gerrit counts.
+const place = computed(() => props.files.findIndex((f) => f.path === props.filePath));
 
 // The diff on the screen, so the counts follow the base and the whitespace
 // option. The message is not part of the work.
@@ -51,7 +53,7 @@ const lines = computed(() => {
     </span>
 
     <span class="bar-actions">
-      <span v-if="at >= 0" class="quiet">File {{ at + 1 }} of {{ readable.length }}</span>
+      <span v-if="place >= 0" class="quiet">File {{ place + 1 }} of {{ files.length }}</span>
       <button
         type="button"
         class="chip"
