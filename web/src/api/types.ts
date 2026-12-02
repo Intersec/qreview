@@ -359,8 +359,12 @@ export type Origin = 'local' | 'prev' | 'gerrit';
 export interface GerritChange {
   number: number;
   url: string;
+  project: string;
   branch: string;
   status: string;
+  /// Empty when the change has none.
+  topic: string;
+  owner: string;
 }
 
 export interface PatchSets {
@@ -378,6 +382,8 @@ export interface PatchSet {
   gerritRef?: string;
   /// False when the commit is not in this clone yet.
   available: boolean;
+  /// How many remarks Gerrit holds on this version.
+  posted: number;
 }
 
 /** Where a comment lands in the patch set being read. */

@@ -16,6 +16,7 @@ import LoadingVeil from './components/LoadingVeil.vue';
 import MergeBar from './components/MergeBar.vue';
 import PaneSplit from './components/PaneSplit.vue';
 import PatchSetBar from './components/PatchSetBar.vue';
+import ChangeInfo from './components/ChangeInfo.vue';
 import SidePane from './components/SidePane.vue';
 import { useReview, type Remark } from './stores/review';
 import { THREADS } from './diff/threads';
@@ -46,6 +47,7 @@ const {
   gerritReading,
   batchSize,
   inFile,
+  postedInFile,
   release,
   version,
   build,
@@ -829,6 +831,7 @@ onBeforeUnmount(() => {
         :gerrit-reading="gerritReading"
         :written="written"
         :in-file="inFile"
+        :posted-in-file="postedInFile"
         @open-change="goToChange"
         @open-file="goToFile"
         @go="goToComment"
@@ -852,6 +855,7 @@ onBeforeUnmount(() => {
           :gerrit="gerrit"
           @step="stepFile"
         />
+        <ChangeInfo :gerrit="gerrit" :sets="patchSets" />
         <PatchSetBar
           :sets="patchSets"
           :current="patchSet"
