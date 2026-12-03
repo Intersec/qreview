@@ -171,12 +171,18 @@ impl Launcher {
     ) -> pty_process::Result<(tokio::process::Child, pty_process::Pty)> {
         let (pty, pts) = pty_process::open()?;
         pty.resize(pty_process::Size::new(rows, cols))?;
+        // The binary of this server, for commands and a procedure of the
+        // same release. A profile that rebuilds `PATH` leaves it alone.
+        let exe = std::env::current_exe().unwrap_or_default();
         let child = pty_process::Command::new(&argv[0])
             .args(&argv[1..])
             .current_dir(&self.cwd)
             // What xterm.js understands, whatever terminal runs qreview.
             .env("TERM", "xterm-256color")
             .env("COLORTERM", "truecolor")
+            // The procedure of the agent skips its start: a server runs.
+            .env("QREVIEW_PANE", "1")
+            .env("QREVIEW_BIN", exe)
             .envs(self.env.iter().map(|(k, v)| (k, v)))
             .spawn(pts)?;
         Ok((child, pty))
@@ -331,7 +337,7 @@ mod tests {
         let argv = vec!["sh".to_owned(), "-c".to_owned(), script.to_owned()];
         Launcher::new(
             Some(argv),
-            [("QREVIEW_PANE".to_owned(), "yes".to_owned())],
+            [("QREVIEW_TEST".to_owned(), "yes".to_owned())],
             std::env::temp_dir(),
         )
     }
@@ -380,12 +386,16 @@ mod tests {
 
     #[tokio::test]
     async fn the_agent_runs_in_a_terminal_and_keeps_its_exit_code() {
-        let launcher = sh("test -t 0 && echo tty=$QREVIEW_PANE:$TERM; exit 3");
+        let launcher = sh(
+            "test -t 0 && echo tty=$QREVIEW_TEST:$QREVIEW_PANE:$TERM; echo bin=$QREVIEW_BIN.; exit 3",
+        );
         let (_, mut rx) = launcher.attach();
 
         launcher.start().unwrap();
 
-        read_until(&mut rx, "tty=yes:xterm-256color").await;
+        let exe = std::env::current_exe().unwrap();
+        let seen = read_until(&mut rx, &format!("bin={}.", exe.display())).await;
+        assert!(seen.contains("tty=yes:1:xterm-256color"), "{seen}");
         let status = exited(&launcher).await;
         assert_eq!(status.state, State::Exited);
         assert_eq!(status.code, Some(3));

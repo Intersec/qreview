@@ -16,10 +16,12 @@ The procedure of this skill ships in the qreview binary, so it always
 matches the commands of the release that runs. Read it first:
 
 ```sh
-qreview skill
+"${QREVIEW_BIN:-qreview}" skill
 ```
 
-Then follow what it prints.
+Then follow what it prints. When qreview starts you in its agent pane,
+`QREVIEW_BIN` names the binary of its server, which may not be the one on
+the PATH.
 
 If `qreview` is not on the PATH, it is not installed. If it does not know
 `skill`, it is a release from before this command. In both cases, tell the
