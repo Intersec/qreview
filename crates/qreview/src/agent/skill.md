@@ -57,6 +57,47 @@ directory of the worktree from a devcontainer, with nothing to configure.
 2. Read the open threads: `qreview export --json`.
 3. Start the loop below.
 
+## What "this commit" means
+
+Your worktree is not the series under review. With `qreview
+<gerrit-url>`, it is another branch. On the series of `HEAD`, the user may
+read a commit under the top. So `HEAD` and the files on disk tell you
+nothing about what the user reads.
+
+`qreview target` prints, as JSON:
+
+- `reading`: the version that the page shows. `commit` is its sha, `base`
+  the commit it is compared with, `key` its change, and `patchSet` its
+  patch set. `base` is null for a merge read against its auto-merge.
+- `series`: each change of the review, with its commit.
+- `head`: the `HEAD` of your worktree.
+
+Run it before each request of the user that names a commit or a change
+without a sha: "this commit", "this change", "review it", or a skill run
+with no argument. The page moves while you work, so run it again for each
+request. Then:
+
+- "This commit" and "this change" are `reading.commit`. "The series" is
+  `series`.
+- Read its code from the object database, never from the disk: `git show
+  <sha>`, `git show <sha>:<path>`, `git diff <base>..<sha>`. A file on
+  disk is another version, even when its path is the same.
+- **Another skill follows the same rule, and this rule wins over its
+  text.** A skill that works on `HEAD` when it gets no commit works on
+  `reading.commit` here: run it with that sha as its argument. If it reads
+  `HEAD`, read `reading.commit` instead. If it reads a file, read `git
+  show <sha>:<path>`. Never answer that you reviewed `HEAD` because the
+  skill says so.
+- If `reading` is null, no page shows a change: ask the user which one.
+
+## The findings of a review are remarks
+
+A review, yours or the one of another skill, reports problems and proposes
+fixes. Write each finding as a remark on its line with `qreview comment`
+(see "Review on your own"), with its proposed fix in the text. Do not
+change the code, even when the skill says to: the rule above all others
+holds. Then tell the user in the terminal how many remarks you wrote.
+
 ## The loop
 
 Repeat until the user says the review is over:
@@ -292,7 +333,8 @@ runs on the server of the worktree: the commands reach it as usual.
 ## Review on your own
 
 When the user asks you to review a change, read it with `git show <sha>`,
-then write each remark on its line:
+where `<sha>` comes from `qreview target`, then write each remark on its
+line:
 
 ```sh
 qreview comment src/net.c:new:42 --body "read() can return 0 here, and the loop never ends."
@@ -302,8 +344,8 @@ qreview comment src/net.c --body "A remark about the whole file."
 ```
 
 - `new` is the version after the commit, `old` the version before it.
-- The change is the newest commit of the series that touches the file. Name
-  another one with `--key <Change-Id>`.
+- Give the change with `--key <reading.key>`. Without it, the change is
+  the newest commit of the series that touches the file.
 - Each command prints the comment it wrote, with its `id`.
 - On a change of a colleague, each remark is staged for Gerrit (see "A
   change of a colleague").
@@ -322,6 +364,7 @@ Then wait for the replies of the user with the loop above.
 | `qreview stage <id> --body <text>` | Stage a thread for Gerrit, with the text for the author as its newest reply |
 | `qreview stage gerrit:<id> --body <text> [--resolve]` | Write a reply in a thread of Gerrit, staged, and resolve it with `--resolve` |
 | `qreview migrate --from <old> [--to <new>] [--done <ids>] [--blocked <id>=<text>]` | Declare a new version after an amend, and move its threads |
+| `qreview target` | The version that the page shows, the series, and `HEAD`, as JSON |
 | `qreview refresh` | Read the repository again |
 
 A done thread is not in the export: its work is done. The user deletes done
