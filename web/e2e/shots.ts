@@ -56,6 +56,18 @@ writeFileSync(
 );
 // A sixth one, whose newest change adds, changes and deletes images.
 const pictured = await start({ images: true });
+// A seventh one, with an agent in the pane. A script plays it: it prints
+// what a terminal agent prints, colors included, and waits.
+const FAKE_AGENT = [
+  "printf '\\033[1;38;5;208m✻ A fake agent\\033[0m  \\033[90mstarted by qreview in its pane\\033[0m\\n\\n'",
+  "printf '\\033[32m●\\033[0m Read \\033[1msrc/long.c\\033[0m\\n  \\033[90m⎿  412 lines\\033[0m\\n\\n'",
+  "printf '\\033[32m●\\033[0m The loop never ends: \\033[31m- while (1)\\033[0m \\033[32m+ while (tries--)\\033[0m\\n\\n'",
+  "printf '\\033[1m>\\033[0m '",
+  'exec sleep 600',
+].join('; ');
+const agentic = await start({
+  config: { agent: { command: ['sh', '-c', FAKE_AGENT], autostart: true } },
+});
 mkdirSync(OUT, { recursive: true });
 
 const browser = await chromium.launch({
@@ -617,6 +629,31 @@ for (const scheme of ['light', 'dark'] as const) {
   await settled(phone);
   await phone.screenshot({ path: join(OUT, `${scheme}-phone-gerrit-like.png`), fullPage: true });
   await phone.close();
+  // The agent in its pane, beside the diff.
+  const fifth = await browser.newPage({
+    viewport: { width: 1600, height: 1000 },
+    colorScheme: scheme,
+  });
+  await fifth.goto(agentic.url);
+  await openLongFile(fifth);
+  await fifth.getByRole('button', { name: 'Agent', exact: true }).click();
+  await fifth.locator('.xterm-rows', { hasText: 'while (tries--)' }).waitFor();
+  await fifth.screenshot({ path: join(OUT, `${scheme}-agent-pane.png`) });
+  await fifth.close();
+
+  // On a phone, the pane covers the review.
+  const sixth = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    colorScheme: scheme,
+    hasTouch: true,
+    isMobile: true,
+  });
+  await sixth.goto(agentic.url);
+  await sixth.getByRole('button', { name: 'More actions' }).tap();
+  await sixth.getByRole('button', { name: 'Agent', exact: true }).tap();
+  await sixth.locator('.xterm-rows', { hasText: 'A fake agent' }).waitFor();
+  await sixth.screenshot({ path: join(OUT, `${scheme}-phone-agent-pane.png`) });
+  await sixth.close();
 }
 
 // The bundled themes. A theme sets its own mode, so one picture each.
@@ -634,6 +671,7 @@ for (const theme of bundled) {
 
 await browser.close();
 pictured.stop();
+agentic.stop();
 gerritLike.stop();
 themed.stop();
 rebased.stop();

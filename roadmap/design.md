@@ -67,7 +67,7 @@ the reader alone, until the reader publishes it in Gerrit.
 
 The server can start one agent, such as `claude`, when the configuration names its command (section 10). It never starts one on its own, unless `agent.autostart` is true. The page starts it, stops it and starts it again.
 
-The agent runs in a pseudo-terminal, in a session and a process group of its own, with the top of the worktree as its working directory. Its `qreview wait` finds the server there, as an agent in another terminal does (section 11). The server reads the output of the terminal and passes it to the page, and passes the keys and the size of the page back. It keeps the last 1 MiB of output, so a page that reloads shows the screen again.
+The agent runs in a pseudo-terminal, in a session and a process group of its own, with the top of the worktree as its working directory. Its `qreview wait` finds the server there, as an agent in another terminal does (section 11). `QREVIEW_PANE=1` in its environment tells its procedure that a server runs already. `QREVIEW_BIN` names the binary of the server, so the agent runs commands and reads a procedure of the same release, even when another release comes first on its `PATH`. A variable is used, not `PATH`, because the profile of a shell often rebuilds `PATH`. The server reads the output of the terminal and passes it to the page, and passes the keys and the size of the page back. It keeps the last 1 MiB of output, so a page that reloads shows the screen again.
 
 The state of the agent process is `absent`, `running`, `exited` with its exit code, or `failed` with the reason, such as a command that is not on the `PATH`. It is not the state of section 8.3: a process that runs is not an agent that listens until it runs `qreview wait`.
 

@@ -212,6 +212,24 @@ work. It lists them and asks first, then waits three seconds with an
 it under `deleted`, with when and how it went. To restore one, stop the
 server, and move its `comment` back into `comments`.
 
+### The agent in the page
+
+qreview can start the agent itself, in a terminal pane on the right of the review. Name its command in `~/.config/qreview/config.json`:
+
+```json
+{
+  "agent": { "command": ["claude", "Open qreview and wait for my remarks."], "autostart": false }
+}
+```
+
+Then click **Agent** in the top bar, and **Start**. The pane is a real terminal, so any agent with a command line works, and it looks as it does in your terminal. A click in the terminal gives it the keys, and a click on the review gives them back. The agent starts in the top of the worktree, and its `qreview wait` finds the server with nothing to configure. `QREVIEW_BIN` in its environment names the binary of the server, so the agent runs the same release even when another one comes first on your `PATH`.
+
+`"autostart": true` starts the agent with the server; `--agent` and `--no-agent` decide for one run. `agent.env` adds variables to its environment. A closed page leaves the agent running, and the page shows its screen again when it comes back. Stopping qreview stops the agent.
+
+Only your file, or the file of your site, may name the command. A `.qreview.json` that sets `agent` is refused: a repository must not run a program on your machine. The agent sends your code to its own service, as it does when you start it yourself.
+
+### An agent in a sandbox or a container
+
 If Claude Code runs commands in a sandbox, start `qreview` yourself, in
 your own terminal, and let the agent connect to it. A server started from
 inside the sandbox cannot save comments, and your browser cannot reach it.

@@ -23,6 +23,13 @@ Outside a fix: no edit, no `git commit`, no amend, no rebase, no
 
 ## Start
 
+If `QREVIEW_PANE` is `1` in your environment, qreview started you in the
+agent pane of its page. Its server runs already, and the user sees you
+there: skip the steps below, and go on to the wait. `QREVIEW_BIN` then
+names the binary of that server. Another release may come first on the
+PATH, so run `"$QREVIEW_BIN"` wherever this procedure writes `qreview`,
+such as `"$QREVIEW_BIN" wait --agent Claude`.
+
 If the `origin` remote of the repository is a Gerrit server, the user
 starts the server in their own terminal, not you: Gerrit may ask them to
 log in there. Ask them to run `qreview`, or `qreview <gerrit-url>` for a
