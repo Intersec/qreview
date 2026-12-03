@@ -1544,3 +1544,18 @@ A change to an icon or to a diagram went through review unseen: the page said on
 The new field is absent from a file that is not an image, so the export and the storage format do not move.
 
 **Rejected: decide by the extension in the browser.** The server already holds that rule for the blob route. Two copies of one rule end up disagreeing.
+
+## 2026-12-03 — An HTML page is drawn, with no script and no network
+
+A change to an HTML file, such as a report template or a page of the docs, reads better drawn. It came with the images of issue #65, with a warning.
+
+**Decision.** The design says it in section 3.10:
+
+- A file entry carries `preview: "page"` for `.html` and `.htm`.
+- The blob route serves the page with `sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:`.
+- The pane draws it in a frame with an empty `sandbox`, under a warning that says what does not load.
+
+**Rejected:**
+
+- **Allow scripts in the frame.** A page of the repository is code that nobody reviewed yet, and a script in it could reach the network.
+- **Load the styles and images of the tree.** The page would need the blob route for any file type, and a relative address inside the frame does not resolve to that route.

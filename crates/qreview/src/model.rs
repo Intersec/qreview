@@ -177,14 +177,17 @@ pub struct FileEntry {
 pub enum Preview {
     /// A picture: PNG, JPEG, GIF, WebP, SVG and the other image types.
     Image,
+    /// An HTML page, drawn with no script and no network.
+    Page,
 }
 
 impl Preview {
     /// What the extension of a path says, and the type it is served as.
     pub fn of(path: &str) -> Option<(Self, String)> {
         let mime = mime_guess::from_path(path).first()?;
-        let preview = match mime.type_() {
-            mime_guess::mime::IMAGE => Self::Image,
+        let preview = match (mime.type_(), mime.subtype()) {
+            (mime_guess::mime::IMAGE, _) => Self::Image,
+            (mime_guess::mime::TEXT, mime_guess::mime::HTML) => Self::Page,
             _ => return None,
         };
         Some((preview, mime.essence_str().to_owned()))

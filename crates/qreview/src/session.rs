@@ -139,21 +139,23 @@ pub struct SendFailure {
     pub error: String,
 }
 
-/// Above this size, an image is not served. A rendered file shows a figure,
-/// and a blob this large is something else that happens to be named `.png`.
-const MAX_IMAGE: u64 = 16 * 1024 * 1024;
+/// Above this size, a file is not served to be drawn. A rendered file shows
+/// a figure, and a blob this large is something else that happens to be
+/// named `.png`.
+const MAX_DRAWN: u64 = 16 * 1024 * 1024;
 
-/// What asking for an image of a version gives.
-pub enum Image {
+/// What asking for a file of a version, to draw it, gives.
+pub enum Drawable {
     Found {
         bytes: Vec<u8>,
         mime: String,
+        preview: crate::model::Preview,
     },
     /// The version has no such file.
     Missing,
-    /// The path does not name an image type, or is not a plain path of the
-    /// tree.
-    NotImage,
+    /// The path names neither an image nor an HTML page, or is not a plain
+    /// path of the tree.
+    NotDrawable,
     TooLarge,
 }
 
@@ -1038,33 +1040,34 @@ impl Session {
         Ok(Rendering::Html(html))
     }
 
-    /// An image of the tree of a version: a file of the change, or a
-    /// figure of a rendered file.
+    /// A file of the tree of a version that a browser draws: an image of
+    /// the change, a figure of a rendered file, or an HTML page.
     ///
     /// Read from the object database, like every other blob. The path must
     /// be a plain path of the tree: no `.` or `..` part, no leading slash.
-    pub async fn image(&self, rev: &str, path: &str) -> Result<Image> {
+    pub async fn drawable(&self, rev: &str, path: &str) -> Result<Drawable> {
         let plain = !path.is_empty()
             && path
                 .split('/')
                 .all(|part| !part.is_empty() && part != "." && part != "..");
-        let mime = crate::model::Preview::of(path)
-            .filter(|(preview, _)| *preview == crate::model::Preview::Image)
-            .map(|(_, mime)| mime);
-        let (true, Some(mime)) = (plain, mime) else {
-            return Ok(Image::NotImage);
+        let (true, Some((preview, mime))) = (plain, crate::model::Preview::of(path)) else {
+            return Ok(Drawable::NotDrawable);
         };
 
         let spec = format!("{rev}:{path}");
         let Ok(size) = self.git.text(&["cat-file", "-s", &spec]).await else {
-            return Ok(Image::Missing);
+            return Ok(Drawable::Missing);
         };
-        if size.trim().parse::<u64>().unwrap_or(u64::MAX) > MAX_IMAGE {
-            return Ok(Image::TooLarge);
+        if size.trim().parse::<u64>().unwrap_or(u64::MAX) > MAX_DRAWN {
+            return Ok(Drawable::TooLarge);
         }
         let bytes = self.git.bytes(&["cat-file", "blob", &spec]).await?;
 
-        Ok(Image::Found { bytes, mime })
+        Ok(Drawable::Found {
+            bytes,
+            mime,
+            preview,
+        })
     }
 
     /// Put the syntax spans on every row.

@@ -646,9 +646,10 @@ export const useReview = defineStore('review', () => {
   /// that let its error fall on the floor, so a run the server refused left
   /// the reader with a button that seemed to do nothing.
   /// The file on the screen, rendered. Asked for by the reader, never ahead.
-  /// Where an image of either side of the diff is fetched: the new side for
-  /// a figure of the rendered file, both sides for an image of the change.
-  function imageUrl(path: string, side: Side = 'new'): string {
+  /// Where a file that the browser draws is fetched, on either side of the
+  /// diff: a figure of the rendered file, an image of the change, or an
+  /// HTML page.
+  function drawnUrl(path: string, side: Side = 'new'): string {
     return api.blobUrl(changeKey.value ?? '', path, patchSet.value, side, against.value);
   }
 
@@ -1377,7 +1378,7 @@ export const useReview = defineStore('review', () => {
     markChange,
     loadLines,
     loadRendered,
-    imageUrl,
+    drawnUrl,
     patchSet,
     against,
     openPatchSet,

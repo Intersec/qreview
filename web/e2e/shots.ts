@@ -185,6 +185,12 @@ for (const scheme of ['light', 'dark'] as const) {
     await drawn.getByRole('button', { name: 'Show rendered' }).click();
     await drawn.locator('.rendered-pane figure[data-side="new"] img').waitFor();
     await drawn.screenshot({ path: join(OUT, `${scheme}-image-svg.png`) });
+    // An HTML page, drawn in its frame beside its diff.
+    await drawn.getByRole('button', { name: 'Hide rendered' }).click();
+    await openFile(drawn, 'page.html');
+    await drawn.getByRole('button', { name: 'Show rendered' }).click();
+    await drawn.frameLocator('.page-pane iframe').locator('h1').waitFor();
+    await drawn.screenshot({ path: join(OUT, `${scheme}-page.png`) });
     await drawn.close();
   }
 

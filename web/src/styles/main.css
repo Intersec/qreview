@@ -614,6 +614,20 @@ tr.talk td {
   background: var(--page);
 }
 
+/* An HTML page, in a frame that fills the pane under its warning. */
+.page-pane {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.page-pane iframe {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  /* A page that sets no background is white in a browser. */
+  background: #fff;
+}
+
 /* ------------------------------------------------- an image, drawn */
 
 .image-view {

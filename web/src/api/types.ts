@@ -82,8 +82,9 @@ export interface FileEntry {
   /// The modes of git, set only when the change alters the mode.
   oldMode?: string;
   newMode?: string;
-  /// The browser can draw the file itself: an image, by its extension.
-  preview?: 'image';
+  /// The browser can draw the file itself: an image or an HTML page, by its
+  /// extension.
+  preview?: 'image' | 'page';
 }
 
 export type RowKind = 'context' | 'add' | 'remove';

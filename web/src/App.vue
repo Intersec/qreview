@@ -472,7 +472,7 @@ const diffBinds = computed(() => ({
   blameBusy: blameBusy.value,
   blameTarget: review.blameTarget,
   loadRendered: review.loadRendered,
-  imageUrl: review.imageUrl,
+  drawnUrl: review.drawnUrl,
 }));
 
 const diffOn = {

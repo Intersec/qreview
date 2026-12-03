@@ -402,8 +402,8 @@ function png(width: number, height: number, rgb: [number, number, number]): Buff
 }
 
 /// A change that adds, changes and deletes an image, on top of the series.
-/// It also changes an SVG, which git reads as text, and adds an image too
-/// large to serve.
+/// It also changes an SVG, which git reads as text, adds an image too large
+/// to serve, and adds an HTML page.
 export function addImages(repo: string) {
   write(repo, 'docs/b.png', png(40, 20, [26, 115, 232]));
   write(repo, 'docs/gone.png', png(10, 10, [217, 48, 37]));
@@ -416,6 +416,19 @@ export function addImages(repo: string) {
   write(repo, 'docs/icon.svg', svg('#fce8e6'));
   // Over the 16 MiB the server serves. Zeros, so git packs it small.
   write(repo, 'docs/huge.png', Buffer.alloc(17 * 1024 * 1024));
+  write(
+    repo,
+    'docs/page.html',
+    [
+      '<!doctype html>',
+      '<style>h1 { color: #1a73e8; }</style>',
+      '<h1 id="title">The page</h1>',
+      // A script and a request, which the frame must block.
+      '<script>document.getElementById("title").textContent = "ran";</script>',
+      '<img src="https://example.com/a.png" alt="far">',
+      '',
+    ].join('\n'),
+  );
   commit(repo, 'docs: redraw the icons', 'Change-Id: Iimagesaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
 }
 

@@ -619,6 +619,24 @@ and the page shows it in the place of the picture.
 A remark on an image is a remark on the file. A remark on a region of the
 image, and modes to compare two versions, can come later.
 
+### 3.10 An HTML page, drawn
+
+An HTML file, `.html` or `.htm`, carries `preview: "page"`. Its text diff
+stays the default. A Show rendered button draws the new side of the version
+read in the pane of section 3.8. A deleted page has no new side, so it has
+no button.
+
+**The page runs nothing and reaches nothing.** The pane holds a frame with
+`sandbox` and no permission: no script, and an origin of its own. The blob
+route sends the page with a Content-Security-Policy that loads only the
+inline styles, and images and fonts in `data:` addresses. So a style, an
+image or a font in another file does not load, and neither does anything on
+another host. A warning above the frame says so, because the page can look
+different in a browser.
+
+The pane does not follow the diff: a page has no blocks that know their
+lines.
+
 ## 4. Data model
 
 The types below are the contract between the two sides. The Rust structs in
@@ -689,7 +707,7 @@ type FileDiff = {
   removed: number;
   oldMode?: string;        // `100644`, `100755`… Both set only when the mode changes
   newMode?: string;
-  preview?: 'image';       // the browser can draw the file. See section 3.9
+  preview?: 'image' | 'page'; // the browser can draw the file. See sections 3.9 and 3.10
   hunks: Hunk[];
   rendered?: true;         // the file can be read rendered. See section 3.8
 };
@@ -1640,7 +1658,7 @@ All routes are under `/api`, all answers but a blob are JSON, all errors carry
 | `POST /api/gerrit/commits` | The page on Gerrit of each commit that the server holds. Body: `{ "commits": [sha] }`. Answers `{ "urls": { sha: url } }`. See section 6.5 |
 | `GET /api/changes/:key/lines?file=...&from=1&to=400` | A run of lines the diff left out, so the reader can open the context. A run of more than 2000 lines carries no syntax spans |
 | `GET /api/changes/:key/rendered?ps=2&base=parent&file=...` | A Markdown or AsciiDoc file of the version read, as HTML, with the marks of its diff against the base. See section 3.8 |
-| `GET /api/changes/:key/blob?ps=2&path=...` | An image in the tree of the version read: a figure of a rendered file, or an image file of the change. With `side=old`, the image on the left side of the diff, against the `base` of the diff route. Raw bytes, not JSON. See sections 3.8 and 3.9 |
+| `GET /api/changes/:key/blob?ps=2&path=...` | A file of the tree of the version read, for the browser to draw: a figure of a rendered file, an image file of the change, or an HTML page. With `side=old`, the file on the left side of the diff, against the `base` of the diff route. Raw bytes, not JSON. See sections 3.8, 3.9 and 3.10 |
 | `GET /api/changes/:key/patchsets` | The versions of the change, oldest first, and the change on Gerrit: its number, URL, project, branch, status, topic and owner |
 | `GET /api/changes/:key/posted?ps=2&base=ps:1` | The remarks already on Gerrit on the two versions read, each placed in its column. Over REST, each one carries the `id` of Gerrit, `thread` (the id of the remark that opens its thread), `inReplyTo`, `unresolved` and `updated`. Over ssh, the id is made from the place, `thread` is that id, and the other three are null. A remark on the `PARENT` side stands in the left column, and has no column when another version is on the left. A remark of an older patch set whose thread waits stands on the right with `ported: true`. A placement on a range carries `startChar` and `endChar` while its lines have not moved. See sections 6.3 and 6.8 |
 | `GET /api/changes/:key/mergelist` | The commits a merge brings in |
