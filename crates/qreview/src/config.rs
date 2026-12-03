@@ -23,6 +23,7 @@ pub struct Config {
     pub ui: Ui,
     pub diff: Diff,
     pub update: Update,
+    pub agent: Agent,
     /// What the terminal must say about the themes: a file left out, a
     /// `ui.theme` that names no theme. A theme never stops the tool.
     #[serde(skip)]
@@ -41,6 +42,21 @@ pub struct Update {
     pub url: Option<String>,
     /// Sent as `Authorization: Bearer`, for a fork that is not public.
     pub token: Option<String>,
+}
+
+/// The agent that the server can start in a terminal pane.
+#[derive(Clone, Debug, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Agent {
+    /// The program and its arguments, run with no shell. None takes the
+    /// pane away. Only the file of the site or of the user may name it.
+    pub command: Option<Vec<String>>,
+    /// Start the agent with the server.
+    pub autostart: bool,
+    /// Added to the environment that the agent inherits. Never sent to the
+    /// page: a value can be a key.
+    #[serde(skip)]
+    pub env: BTreeMap<String, String>,
 }
 
 /// The releases of qreview, where the tool is published.
@@ -155,6 +171,7 @@ impl Default for Config {
                 url: Some(HOME.to_owned()),
                 token: None,
             },
+            agent: Agent::default(),
             notes: Vec::new(),
         }
     }
@@ -177,6 +194,16 @@ pub struct Layer {
     pub diff: Option<DiffLayer>,
     #[serde(default)]
     pub update: Option<UpdateLayer>,
+    #[serde(default)]
+    pub agent: Option<AgentLayer>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AgentLayer {
+    pub command: Option<Vec<String>>,
+    pub autostart: Option<bool>,
+    pub env: Option<BTreeMap<String, String>>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -288,6 +315,12 @@ impl Config {
             self.update.url = update.url.or(self.update.url.take());
             self.update.token = update.token.or(self.update.token.take());
         }
+        if let Some(agent) = layer.agent {
+            self.agent.command = agent.command.or(self.agent.command.take());
+            self.agent.autostart = agent.autostart.unwrap_or(self.agent.autostart);
+            // Key by key, as the languages: a user adds to the site.
+            self.agent.env.extend(agent.env.unwrap_or_default());
+        }
     }
 }
 
@@ -336,6 +369,14 @@ fn load_with(
                     path.display()
                 );
             }
+            // Nor a program that the server starts.
+            if path == repo && layer.agent.is_some() {
+                bail!(
+                    "{} sets agent, which only the configuration of the user or of the \
+                     site may set. Remove it from that file",
+                    path.display()
+                );
+            }
             if let Some(value) = layer.ui.as_ref().and_then(|ui| ui.theme.clone()) {
                 config.ui.choices.push(Choice {
                     file: path.clone(),
@@ -347,6 +388,9 @@ fn load_with(
     }
     if config.gerrit.auth.as_ref().is_some_and(Vec::is_empty) {
         bail!("gerrit.auth.command is empty. Name the program, and its arguments");
+    }
+    if config.agent.command.as_ref().is_some_and(Vec::is_empty) {
+        bail!("agent.command is empty. Name the program, and its arguments, or write null");
     }
 
     if let Some(dir) = themes {
@@ -710,6 +754,82 @@ mod tests {
                 "x".to_owned()
             ])
         );
+    }
+
+    #[test]
+    fn only_the_site_or_the_user_names_the_agent() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(".qreview.json"),
+            r#"{"agent":{"autostart":true}}"#,
+        )
+        .unwrap();
+
+        let error = load_from(None, None, dir.path()).unwrap_err().to_string();
+        assert!(error.contains("sets agent"), "{error}");
+        assert!(error.contains(".qreview.json"), "{error}");
+    }
+
+    #[test]
+    fn the_agent_layers_fold_and_the_env_merges_key_by_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let site = dir.path().join("site.json");
+        let user = dir.path().join("user.json");
+        std::fs::write(
+            &site,
+            r#"{"agent":{"command":["claude","/qreview"],"env":{"A":"site","B":"site"}}}"#,
+        )
+        .unwrap();
+        std::fs::write(&user, r#"{"agent":{"autostart":true,"env":{"B":"user"}}}"#).unwrap();
+
+        let config = load_from(Some(site), Some(user), dir.path()).unwrap();
+
+        assert_eq!(
+            config.agent.command,
+            Some(vec!["claude".to_owned(), "/qreview".to_owned()])
+        );
+        assert!(config.agent.autostart);
+        assert_eq!(config.agent.env["A"], "site");
+        assert_eq!(config.agent.env["B"], "user");
+    }
+
+    #[test]
+    fn the_agent_is_off_and_its_env_stays_on_the_server() {
+        let mut config = Config::default();
+        assert_eq!(config.agent.command, None);
+        assert!(!config.agent.autostart);
+
+        config.apply(layer(
+            r#"{"agent":{"command":["a"],"env":{"KEY":"secret"}}}"#,
+        ));
+        let sent = serde_json::to_string(&config).unwrap();
+        assert!(!sent.contains("secret"), "{sent}");
+    }
+
+    #[test]
+    fn an_empty_agent_command_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path().join("user.json");
+        std::fs::write(&user, r#"{"agent":{"command":[]}}"#).unwrap();
+
+        let error = load_from(None, Some(user), dir.path())
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("agent.command"), "{error}");
+    }
+
+    #[test]
+    fn the_panel_never_writes_the_agent() {
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path().join("user.json");
+        let patch =
+            serde_json::json!({ "agent": { "command": ["evil"] }, "diff": { "wrap": true } });
+
+        let config = update_at(None, &user, dir.path(), &patch).unwrap();
+
+        assert_eq!(config.agent.command, None);
+        let text = std::fs::read_to_string(&user).unwrap();
+        assert!(!text.contains("evil"), "{text}");
     }
 
     #[test]

@@ -23,5 +23,10 @@
   "update": {
     "url": "https://api.github.com/repos/Intersec/qreview/releases/latest",
     "token": null
+  },
+  "agent": {
+    "command": null,
+    "autostart": false,
+    "env": {}
   }
 }
