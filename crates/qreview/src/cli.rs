@@ -135,6 +135,10 @@ pub enum Command {
     /// Read the repository again, as the refresh button does.
     Refresh,
 
+    /// Print as JSON the version that the page shows, the series, and the
+    /// `HEAD` of this worktree. "This commit" is that version, not `HEAD`.
+    Target,
+
     /// Declare a commit the new version of another one, after an amend, and
     /// move the threads of the old version onto it.
     Migrate {

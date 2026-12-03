@@ -417,6 +417,20 @@ pub async fn migrate(
 }
 
 /// Read the repository again, as the ⟳ button does.
+/// The version that the page shows, the series, and the `HEAD` of the
+/// worktree of the agent, which is not the series under review.
+pub async fn target(client: &Client, cwd: &Path) -> Result<Value> {
+    let mut target = client.get("/api/view").await?;
+    let head = Git::discover(cwd)
+        .await?
+        .text(&["rev-parse", "HEAD"])
+        .await
+        .ok()
+        .map(|sha| sha.trim().to_owned());
+    target["head"] = json!(head);
+    Ok(target)
+}
+
 pub async fn refresh(client: &Client) -> Result<()> {
     client
         .post("/api/session/refresh?author=agent", &json!({}))

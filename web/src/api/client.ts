@@ -31,6 +31,7 @@ import type {
   SessionBody,
   Activity,
   TraceLines,
+  View,
 } from './types';
 
 /// The `ws` of a request for each level.
@@ -79,6 +80,16 @@ export const api = {
 
   /// Read the repository again. The series comes back as git holds it now.
   refresh: () => call<SessionBody>('/api/session/refresh', { method: 'POST' }),
+
+  /// Tell the server which version the reader reads, for the agent. It
+  /// answers with no body, and a failure costs the reader nothing.
+  putView: (view: View) =>
+    fetch('/api/view', {
+      method: 'PUT',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(view),
+    }).catch(() => undefined),
 
   saveConfig: (patch: object) =>
     call<Config>('/api/config', {

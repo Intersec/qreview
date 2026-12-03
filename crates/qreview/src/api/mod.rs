@@ -5,6 +5,7 @@
 
 pub mod auth;
 mod pane;
+mod view;
 
 use std::sync::Arc;
 
@@ -50,6 +51,8 @@ pub struct AppState {
     pub notes: Arc<crate::status::Notes>,
     /// The agent that the page can start, in a terminal pane.
     pub launcher: Arc<crate::launch::Launcher>,
+    /// The version that a page shows, the newest one named. In memory only.
+    view: Arc<std::sync::Mutex<Option<view::View>>>,
 }
 
 /// What the server is doing, as the read-ahead task needs to know it.
@@ -77,6 +80,7 @@ impl AppState {
             themes: None,
             notes: Arc::new(crate::status::Notes::default()),
             launcher: crate::launch::Launcher::new(None, [], std::path::PathBuf::from(".")),
+            view: Arc::default(),
         }
     }
 
@@ -189,6 +193,7 @@ pub fn app(state: AppState) -> Router {
         .route("/api/update", get(update))
         .route("/api/export", get(export))
         .route("/api/config", get(config).put(save_config))
+        .route("/api/view", get(view::get).put(view::put))
         .route("/api/agent", get(pane::status))
         .route("/api/agent/start", post(pane::start))
         .route("/api/agent/stop", post(pane::stop))
@@ -2684,6 +2689,55 @@ mod tests {
             assert_eq!(status, StatusCode::FORBIDDEN, "{uri}");
             assert_eq!(body["error"]["code"], "reader_only", "{uri}");
         }
+    }
+
+    #[tokio::test]
+    async fn the_agent_reads_the_version_that_the_page_shows() {
+        let repo = fixture().await;
+        let server = server(&repo).await;
+
+        let (_, before) = json(server.clone(), get_with_cookie("/api/view", TOKEN)).await;
+        assert_eq!(before["reading"], serde_json::Value::Null, "{before}");
+        let first = &before["series"][0];
+        assert!(
+            first["commit"].as_str().is_some_and(|c| c.len() == 40),
+            "{before}"
+        );
+
+        let view = serde_json::json!({
+            "key": first["key"], "commit": first["commit"], "base": "abc", "patchSet": 2,
+        });
+        let (status, _) = json(server.clone(), send("PUT", "/api/view", &view.to_string())).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+
+        // The agent in a sandbox reads it on the socket.
+        let (status, after) = json(on_socket(server), get_with_cookie("/api/view", TOKEN)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(after["reading"]["commit"], first["commit"]);
+        assert_eq!(after["reading"]["base"], "abc");
+        assert_eq!(after["reading"]["patchSet"], 2);
+        assert_eq!(after["reading"]["subject"], first["subject"]);
+    }
+
+    #[tokio::test]
+    async fn only_the_page_says_what_the_reader_reads() {
+        let repo = fixture().await;
+        let body = r#"{"key":"I8f3ac21","commit":"abc"}"#;
+
+        let (status, answer) = json(
+            on_socket(server(&repo).await),
+            send("PUT", "/api/view", body),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(answer["error"]["code"], "reader_only");
+
+        let (status, _) = json(
+            server(&repo).await,
+            send("PUT", "/api/view", r#"{"key":"","commit":""}"#),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]
