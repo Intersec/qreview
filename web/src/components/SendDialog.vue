@@ -96,7 +96,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true));
         <p class="fix-note">
           {{ series ? 'The series has' : 'This change has' }} no remark for Gerrit.
         </p>
-        <p class="fix-keys"><kbd>Esc</kbd> closes</p>
+        <p class="fix-keys clean-keys">
+          <button type="button" class="action" @click="emit('close')">Close</button>
+          <span class="clean-hint"><kbd>Esc</kbd> closes</span>
+        </p>
       </template>
       <template v-else>
         <h2 class="panel-title">Send {{ what }} to Gerrit</h2>
@@ -131,10 +134,21 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true));
           {{ status?.reason ?? 'Gerrit takes no draft from this run.' }}
         </p>
         <p v-if="sending" class="fix-keys">Sending…</p>
-        <p v-else-if="allowed" class="fix-keys">
-          <kbd>Enter</kbd> {{ unpushed?.length ? 'sends anyway' : 'sends' }} · <kbd>Esc</kbd> closes
+        <!-- Buttons as well as keys: a phone has no Enter to press. -->
+        <p v-else-if="allowed" class="fix-keys clean-keys">
+          <button type="button" class="action" @click="confirm">
+            {{ unpushed?.length ? 'Send anyway' : 'Send' }}
+          </button>
+          <button type="button" class="action" @click="emit('close')">Cancel</button>
+          <span class="clean-hint">
+            <kbd>Enter</kbd> {{ unpushed?.length ? 'sends anyway' : 'sends' }} ·
+            <kbd>Esc</kbd> closes
+          </span>
         </p>
-        <p v-else class="fix-keys"><kbd>Esc</kbd> closes</p>
+        <p v-else class="fix-keys clean-keys">
+          <button type="button" class="action" @click="emit('close')">Close</button>
+          <span class="clean-hint"><kbd>Esc</kbd> closes</span>
+        </p>
       </template>
     </div>
   </div>

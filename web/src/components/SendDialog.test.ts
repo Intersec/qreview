@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 //
-// The dialog of Send sends on Enter alone, and only when Gerrit takes a
-// draft from this run. It names each remark, and why one did not leave.
+// The dialog of Send sends on Enter or its button, and only when Gerrit
+// takes a draft from this run. It names each remark, and why one did not
+// leave.
 
 import { mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -108,5 +109,21 @@ describe('the dialog of Send', () => {
     wrapper = dialog(ok);
     press('Escape');
     expect(wrapper.emitted('close')).toHaveLength(1);
+  });
+
+  // A phone has no Enter to press.
+  it('sends and closes with its buttons too', async () => {
+    wrapper = dialog(ok);
+    await wrapper.get('button:first-of-type').trigger('click');
+    expect(wrapper.emitted('send')).toHaveLength(1);
+
+    const cancel = wrapper.findAll('button').find((b) => b.text() === 'Cancel');
+    await cancel!.trigger('click');
+    expect(wrapper.emitted('close')).toHaveLength(1);
+  });
+
+  it('has no Send button without the password', () => {
+    wrapper = dialog({ rest: 'anonymous', reason: 'No password', base: null });
+    expect(wrapper.findAll('button').map((b) => b.text())).toEqual(['Close']);
   });
 });
