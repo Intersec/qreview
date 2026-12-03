@@ -19,6 +19,7 @@ pub mod gerrit;
 pub mod git;
 pub mod highlight;
 pub mod lang;
+pub mod launch;
 pub mod linemap;
 pub mod markdown;
 pub mod migrate;
