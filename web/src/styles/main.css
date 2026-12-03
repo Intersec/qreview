@@ -927,6 +927,7 @@ tr.talk td {
 }
 .talk-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 8px;
   padding: 4px 10px;
@@ -965,6 +966,7 @@ tr.talk td {
 }
 .talk-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding: 4px 10px 6px;
@@ -1363,6 +1365,9 @@ tr.talk td {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  /* The height that is left once the bars of a phone browser and its
+     keyboard take theirs. */
+  height: 100dvh;
 }
 .top-bar {
   position: relative;
@@ -1437,6 +1442,9 @@ tr.talk td {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  /* What sits in the column follows its width, not the width of the
+     window: the series pane and the agent pane take a part of it. */
+  container: work / inline-size;
 }
 .work .grow {
   flex: 1;
@@ -1530,6 +1538,9 @@ a.change-id:hover {
 }
 .change-bar .bar-actions {
   align-items: baseline;
+}
+.change-bar .bar-actions .quiet {
+  white-space: nowrap;
 }
 
 /* A newer qreview is out. It says so once, beside the version it runs. */
@@ -2172,6 +2183,17 @@ button.version:hover {
   display: flex;
   gap: 6px;
   align-items: baseline;
+  min-width: 0;
+}
+/* Its section shares `.change-line` with the rows of the series, which
+   lays it out as a row: without this, the list keeps the width of one
+   line and never wraps. */
+.change-line > .change-info {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.change-info dd {
+  overflow-wrap: anywhere;
 }
 .change-info dt {
   color: var(--ink-quiet);
@@ -2295,6 +2317,125 @@ button.version:hover {
 }
 .menu-toggle {
   flex: none;
+}
+
+/* --------------------------------------------------- a narrow column */
+
+/*
+ * Below 50em of the work column, as below 50em of the window on Gerrit: the
+ * bars wrap rather than push the page sideways, and what only repeats a
+ * fact of the series pane gives way.
+ */
+@container work (max-width: 50em) {
+  .change-bar {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .change-bar .author,
+  .change-bar > code,
+  .change-bar .change-id {
+    display: none;
+  }
+  .change-bar .subject {
+    flex: 1 1 0;
+  }
+  .patch-bar {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .patch-bar .picker {
+    flex: 1 1 8rem;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .file-bar {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .file-bar .file-name {
+    min-width: 0;
+  }
+  .file-bar h2 {
+    overflow-wrap: anywhere;
+  }
+  .file-bar .bar-actions {
+    flex-wrap: wrap;
+  }
+  /* A remark fits the column, and stays in it while long lines scroll
+     sideways under it. */
+  .talk-box {
+    position: sticky;
+    left: 8px;
+    max-width: calc(100cqw - 24px);
+  }
+  /* The rendered page goes under the diff, not beside it: two columns of
+     text do not fit. The pane is then as tall as its page. */
+  .diff-body.beside {
+    display: block;
+  }
+  .diff-body.beside .rendered-split {
+    display: none;
+  }
+  .diff-body.beside .rendered-pane {
+    position: static;
+    height: auto !important;
+    border-top: 2px solid var(--edge);
+  }
+}
+
+/* --------------------------------------------------- a narrow window */
+
+/* Below 50em of the window, the series pane is a drawer over the diff. */
+@media (max-width: 50em) {
+  .top-bar {
+    gap: 6px;
+    padding: 4px 6px;
+  }
+  .top-bar .repo {
+    display: none;
+  }
+  .body.drawer {
+    position: relative;
+  }
+  .body.drawer > .side {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 30;
+    width: min(24rem, 88%);
+    box-shadow: 0 8px 30px var(--shadow-strong);
+  }
+  .scrim {
+    position: absolute;
+    inset: 0;
+    z-index: 29;
+    background: var(--veil);
+  }
+}
+
+/* ------------------------------------------------------ a touch screen */
+
+/* A finger needs a target of 44 px. A mouse keeps the dense bars. */
+@media (pointer: coarse) {
+  .chip,
+  .action,
+  .side-toggle,
+  .picker,
+  .mark-read,
+  .link-button,
+  .row-chevron,
+  .tab {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .row-button {
+    min-height: 44px;
+  }
+  .file-row {
+    align-items: center;
+  }
+  .talk-done-box {
+    min-height: 44px;
+  }
 }
 
 /* An icon of the top bar says its name once it is in the menu. */

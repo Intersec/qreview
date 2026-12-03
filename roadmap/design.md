@@ -1810,6 +1810,33 @@ task, orange when the agent left, green while it listens. With no agent,
 the icon is the plain logo. A reader sees it from another tab, where the
 top bar is out of sight.
 
+### 8.4 A narrow window
+
+The page fits a window of 360 px, so a reader can review from a phone. It
+uses the breakpoints of Gerrit, and the desktop page does not change above
+them.
+
+- **The work column follows its own width,** not the width of the window,
+  through a CSS container query. The series pane and the agent pane take
+  part of the window, and the column must react to that too.
+- **Below 75em of the column,** the Gerrit-like change page puts the
+  commit message over the relation chain, beside the Change Info.
+- **Below 50em of the column,** the change page is one column, the bars
+  wrap, the file table drops its size bars, and the rendered page of a
+  Markdown or AsciiDoc file goes under the diff.
+- **Below 50em of the window,** the series pane of the classic layout is a
+  drawer over the diff. It closes when the reader picks a file. The width
+  of the pane that the browser keeps applies only to a wide window.
+- **Below 850 px of the window,** the diff opens unified, as on Gerrit.
+  The reader can switch to side by side for this window. The preference
+  stays as it is.
+- **The top bar** moves its buttons into a menu when they do not fit. Its
+  width decides, not a breakpoint, because the counts change it.
+- **On a touch screen,** each button is at least 44 by 44 px.
+
+Only a block of code scrolls sideways, never the page. A remark in a
+narrow column stays as wide as the column while its code scrolls.
+
 ## 9. Export for a Claude session
 
 Two ways out: a button in the interface that copies to the clipboard, and

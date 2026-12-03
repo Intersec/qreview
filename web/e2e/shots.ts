@@ -3,7 +3,7 @@
 // `npm run shots` writes them under e2e/.shots. They are not a test: nothing
 // passes or fails here, it only makes the interface visible.
 
-import { chromium, type Page } from '@playwright/test';
+import { chromium, expect, type Page } from '@playwright/test';
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import config from '../playwright.config.ts';
@@ -548,6 +548,48 @@ for (const scheme of ['light', 'dark'] as const) {
   await fourth.locator('.comments-tab').waitFor();
   await fourth.screenshot({ path: join(OUT, `${scheme}-gerrit-like-comments.png`) });
   await fourth.close();
+
+  // A phone: one column, the series in a drawer, the buttons of the bar in
+  // a menu, and the rendered page under the diff.
+  const phone = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    colorScheme: scheme,
+    hasTouch: true,
+    isMobile: true,
+  });
+  await phone.goto(server.url);
+  await phone.getByRole('button', { name: 'The series' }).tap();
+  await phone
+    .locator('.side')
+    .getByRole('button', { name: /long: touch two places/ })
+    .tap();
+  await phone.screenshot({ path: join(OUT, `${scheme}-phone-drawer.png`) });
+  await phone.locator('.side .file-row', { hasText: 'long.c' }).tap();
+  await expect(phone.locator('.file-bar h2')).toContainText('long.c');
+  await phone.screenshot({ path: join(OUT, `${scheme}-phone-diff.png`) });
+  await phone.getByRole('button', { name: 'More actions' }).tap();
+  await phone.screenshot({ path: join(OUT, `${scheme}-phone-menu.png`) });
+  await phone.getByRole('button', { name: 'More actions' }).tap();
+  await phone.getByRole('button', { name: 'The series' }).tap();
+  await phone
+    .locator('.side')
+    .getByRole('button', { name: /docs: rework the guide/ })
+    .tap();
+  await phone.locator('.side .file-row', { hasText: 'guide.md' }).tap();
+  await phone.getByRole('button', { name: 'Show rendered' }).tap();
+  await phone.locator('.md-doc [data-lines]').first().waitFor();
+  await phone.locator('.rendered-pane').scrollIntoViewIfNeeded();
+  await phone.screenshot({ path: join(OUT, `${scheme}-phone-rendered.png`) });
+  await phone.getByRole('button', { name: 'Hide rendered' }).tap();
+  await phone.goto(gerritLike.url);
+  await phone
+    .getByRole('button', { name: /net: retry the read/ })
+    .first()
+    .tap();
+  await phone.locator('.file-row').first().waitFor();
+  await settled(phone);
+  await phone.screenshot({ path: join(OUT, `${scheme}-phone-gerrit-like.png`), fullPage: true });
+  await phone.close();
 }
 
 // The bundled themes. A theme sets its own mode, so one picture each.
