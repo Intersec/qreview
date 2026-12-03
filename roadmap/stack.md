@@ -1589,3 +1589,18 @@ Rejected:
 - **A chat drawn by qreview, over the Agent Client Protocol.** qreview would have to draw the permission prompts, the tool calls and the diffs of each agent. Claude speaks the protocol only through a separate adapter, which needs Node beside a tool that ships as one file. The child process sits behind a small boundary, so this can come later.
 - **Autostart by default.** An agent sends the code to a network service, so the reader must ask for it once.
 - **Several agents at once.** One agent per server is enough for one reader and one series.
+
+## 2026-12-03 — The agent works on the change that the reader reads
+
+With `qreview <gerrit-url>`, the series is not the checkout. The agent in the pane starts in the worktree, so to it "the commit" was `HEAD` and "the code" was the files on disk: both belong to another branch. A review skill, run with no argument, reviewed `HEAD` and read the files of that branch. The same happens on the series of `HEAD`, when the reader looks at a commit under the top.
+
+**Decision.** The page tells the server which change and which version it shows, each time the reader moves. The server keeps it in memory. `qreview target` prints it, with the series and the `HEAD` of the worktree. `qreview skill` tells the agent the rule for every request, its own and those of another skill: "this commit" is the version that the page shows, the agent reads it from the object database with `git show <sha>:<path>`, and never from the disk, and it passes the sha to a skill that takes a commit.
+
+**The findings of another skill are remarks.** A review skill reports problems and proposes fixes. The agent writes each one as a remark with `qreview comment`, on its line, and changes no code. The rule above all others of the procedure holds: the code changes in a fix only.
+
+**No skill of another vendor changes.** The procedure of qreview drives the session, so any skill that takes a commit works.
+
+Rejected:
+
+- **Two modes, a review mode and a development mode.** One rule covers both: on the series of `HEAD`, a commit under the top is not the files on disk either. The Fix buttons stay in both cases.
+- **The agent in a checkout of the reviewed commit, under `<git-dir>/qreview/`.** Every skill would work unchanged, but it costs a checkout of the repository for each review, and the server would write a working tree. In a series of several changes, `HEAD` would still be the top only.
