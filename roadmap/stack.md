@@ -1530,3 +1530,17 @@ Over ssh, a remark keeps its place on the new side. Without REST, qreview cannot
 **Rejected: Gerrit's `LEADING_AND_TRAILING` whitespace level.** git has no option for it, and qreview must agree with git in the terminal, `diff.algorithm` included.
 
 Nothing in the storage format or the export moves.
+
+## 2026-12-03 — An image of the change is drawn
+
+A change to an icon or to a diagram went through review unseen: the page said only that a binary file has no diff. Issue #65 asks to show the image, as Gerrit does.
+
+**Decision.** The design says it in section 3.9:
+
+- A file entry carries `preview: "image"` when its extension names an image type. The server decides, by the same rule as the blob route.
+- The blob route takes `side=old` and `base`, so it serves the left side of the diff too.
+- A binary image is drawn in place of its diff. An SVG keeps its text diff, and Show rendered draws it beside the diff.
+
+The new field is absent from a file that is not an image, so the export and the storage format do not move.
+
+**Rejected: decide by the extension in the browser.** The server already holds that rule for the blob route. Two copies of one rule end up disagreeing.

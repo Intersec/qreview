@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { crc32, deflateSync } from 'node:zlib';
 
 export interface Fixture {
   repo: string;
@@ -31,7 +32,7 @@ function git(repo: string, args: string[]): string {
   }).trim();
 }
 
-function write(repo: string, path: string, content: string) {
+function write(repo: string, path: string, content: string | Uint8Array) {
   const full = join(repo, path);
   mkdirSync(dirname(full), { recursive: true });
   writeFileSync(full, content);
@@ -373,6 +374,59 @@ export function rebaseNewest(fixture: Fixture): string {
   git(repo, ['switch', '--quiet', '-C', 'main']);
 
   return first;
+}
+
+/// A PNG of one color. Real bytes, so the browser draws it and says its
+/// size.
+function png(width: number, height: number, rgb: [number, number, number]): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8; // bits per channel
+  header[9] = 2; // RGB
+  const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array(width).fill(rgb).flat())]);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(Buffer.concat(Array(height).fill(row)))),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+/// A change that adds, changes and deletes an image, on top of the series.
+/// It also changes an SVG, which git reads as text, and adds an image too
+/// large to serve.
+export function addImages(repo: string) {
+  write(repo, 'docs/b.png', png(40, 20, [26, 115, 232]));
+  write(repo, 'docs/gone.png', png(10, 10, [217, 48, 37]));
+  write(repo, 'docs/icon.svg', svg('#e8f0fe'));
+  commit(repo, 'docs: draw the first icons');
+
+  write(repo, 'docs/a.png', png(30, 30, [30, 142, 62]));
+  write(repo, 'docs/b.png', png(80, 20, [26, 115, 232]));
+  rmSync(join(repo, 'docs/gone.png'));
+  write(repo, 'docs/icon.svg', svg('#fce8e6'));
+  // Over the 16 MiB the server serves. Zeros, so git packs it small.
+  write(repo, 'docs/huge.png', Buffer.alloc(17 * 1024 * 1024));
+  commit(repo, 'docs: redraw the icons', 'Change-Id: Iimagesaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+}
+
+function svg(fill: string): string {
+  return (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40">\n' +
+    `  <rect x="2" y="2" width="116" height="36" rx="6" fill="${fill}"/>\n` +
+    // A script in the picture, which the page must never run.
+    '  <script>document.title = "ran"</script>\n' +
+    '</svg>\n'
+  );
 }
 
 /// A Markdown file with one block of each kind, committed on top of the

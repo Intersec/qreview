@@ -1038,7 +1038,8 @@ impl Session {
         Ok(Rendering::Html(html))
     }
 
-    /// An image of the tree of a version, for a rendered file.
+    /// An image of the tree of a version: a file of the change, or a
+    /// figure of a rendered file.
     ///
     /// Read from the object database, like every other blob. The path must
     /// be a plain path of the tree: no `.` or `..` part, no leading slash.
@@ -1047,9 +1048,9 @@ impl Session {
             && path
                 .split('/')
                 .all(|part| !part.is_empty() && part != "." && part != "..");
-        let mime = mime_guess::from_path(path)
-            .first()
-            .filter(|mime| mime.type_() == mime_guess::mime::IMAGE);
+        let mime = crate::model::Preview::of(path)
+            .filter(|(preview, _)| *preview == crate::model::Preview::Image)
+            .map(|(_, mime)| mime);
         let (true, Some(mime)) = (plain, mime) else {
             return Ok(Image::NotImage);
         };
@@ -1063,10 +1064,7 @@ impl Session {
         }
         let bytes = self.git.bytes(&["cat-file", "blob", &spec]).await?;
 
-        Ok(Image::Found {
-            bytes,
-            mime: mime.to_string(),
-        })
+        Ok(Image::Found { bytes, mime })
     }
 
     /// Put the syntax spans on every row.

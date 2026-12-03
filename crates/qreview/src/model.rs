@@ -165,6 +165,30 @@ pub struct FileEntry {
     pub old_mode: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub new_mode: Option<String>,
+    /// What a browser can draw of the file itself. Set by the extension,
+    /// as the blob route serves it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<Preview>,
+}
+
+/// A file that a browser can draw, beside its diff or in its place.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Preview {
+    /// A picture: PNG, JPEG, GIF, WebP, SVG and the other image types.
+    Image,
+}
+
+impl Preview {
+    /// What the extension of a path says, and the type it is served as.
+    pub fn of(path: &str) -> Option<(Self, String)> {
+        let mime = mime_guess::from_path(path).first()?;
+        let preview = match mime.type_() {
+            mime_guess::mime::IMAGE => Self::Image,
+            _ => return None,
+        };
+        Some((preview, mime.essence_str().to_owned()))
+    }
 }
 
 /// The comments of one change, in the order a review reads them.

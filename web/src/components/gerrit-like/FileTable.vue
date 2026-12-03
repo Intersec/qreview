@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, ref } from 'vue';
 import { THREADS } from '@/diff/threads';
-import { COMMIT_MSG } from '@/diff/paths';
+import { COMMIT_MSG, readable } from '@/diff/paths';
 import { group } from '@/diff/tree';
 import LoadingVeil from '../LoadingVeil.vue';
 import type { FileEntry } from '@/api/types';
@@ -99,12 +99,12 @@ defineExpose({ focusFilter: () => box.value?.focus() });
           class="row-button file-row"
           :class="[
             file.entry.path === filePath ? 'is-picked' : '',
-            file.entry.binary ? 'is-off' : '',
+            readable(file.entry) ? '' : 'is-off',
           ]"
           :title="
             file.entry.oldPath ? `${file.entry.oldPath} → ${file.entry.path}` : file.entry.path
           "
-          @click="file.entry.binary || emit('toggle', file.entry.path)"
+          @click="readable(file.entry) && emit('toggle', file.entry.path)"
         >
           <span class="mark"
             ><span v-if="file.entry.path !== COMMIT_MSG" class="status-box">{{
@@ -114,7 +114,7 @@ defineExpose({ focusFilter: () => box.value?.focus() });
           <button
             type="button"
             class="file-path file-link"
-            :disabled="file.entry.binary"
+            :disabled="!readable(file.entry)"
             @click.stop="emit('open', file.entry.path)"
           >
             <span v-if="folder.dir" class="file-dir">{{ folder.dir }}/</span
@@ -165,7 +165,7 @@ defineExpose({ focusFilter: () => box.value?.focus() });
           <button
             type="button"
             class="row-chevron"
-            :disabled="file.entry.binary"
+            :disabled="!readable(file.entry)"
             :aria-expanded="file.entry.path === filePath"
             :aria-label="file.entry.path === filePath ? 'Collapse' : 'Expand'"
             @click.stop="emit('toggle', file.entry.path)"

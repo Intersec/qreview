@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, ref } from 'vue';
 import { THREADS } from '@/diff/threads';
+import { readable } from '@/diff/paths';
 import { group } from '@/diff/tree';
 import LoadingVeil from './LoadingVeil.vue';
 import type { FileEntry } from '@/api/types';
@@ -70,7 +71,7 @@ defineExpose({ focusFilter: () => box.value?.focus() });
         type="button"
         class="row-button file-row"
         :class="file.entry.path === filePath ? 'is-picked' : ''"
-        :disabled="file.entry.binary"
+        :disabled="!readable(file.entry)"
         :title="file.entry.oldPath ? `${file.entry.oldPath} → ${file.entry.path}` : file.entry.path"
         @click="emit('openFile', file.entry.path)"
       >

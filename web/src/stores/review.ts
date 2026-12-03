@@ -6,7 +6,7 @@ import { computed, ref, watch, type Ref } from 'vue';
 import { api, serverGone } from '@/api/client';
 import { byLine, type BlameTarget } from '@/diff/blame';
 import { Catchup } from '@/diff/catchup';
-import { COMMIT_MSG } from '@/diff/paths';
+import { COMMIT_MSG, readable } from '@/diff/paths';
 import { moveDrafts } from '@/diff/drafts';
 import { askLeave, tell } from '@/notify';
 import {
@@ -43,6 +43,7 @@ import type {
   Release,
   Review,
   Series,
+  Side,
   StoreEvent,
   GerritStatus,
   Sent,
@@ -479,8 +480,8 @@ export const useReview = defineStore('review', () => {
       // the whole list, as Gerrit does, and the reader opens a row. A place
       // that names a file, such as a link or a jump to a comment, still
       // opens it.
-      const wanted = prefer ? files.value.find((f) => f.path === prefer && !f.binary) : undefined;
-      const first = wanted ?? (gerritLike.value ? undefined : files.value.find((f) => !f.binary));
+      const wanted = prefer ? files.value.find((f) => f.path === prefer && readable(f)) : undefined;
+      const first = wanted ?? (gerritLike.value ? undefined : files.value.find((f) => readable(f)));
       if (first) {
         await openFile(first.path);
       }
@@ -585,8 +586,8 @@ export const useReview = defineStore('review', () => {
       void loadPosted(key, number, base);
       files.value = await track(filesLoading, api.files(key, number, base));
 
-      const stays = files.value.find((f) => f.path === wanted && !f.binary);
-      const first = stays ?? files.value.find((f) => !f.binary);
+      const stays = files.value.find((f) => f.path === wanted && readable(f));
+      const first = stays ?? files.value.find((f) => readable(f));
       const read = first ? await track(diffLoading, api.diff(key, first.path, number, base)) : null;
 
       // The reader can open a file while this is in flight. That choice is
@@ -645,9 +646,10 @@ export const useReview = defineStore('review', () => {
   /// that let its error fall on the floor, so a run the server refused left
   /// the reader with a button that seemed to do nothing.
   /// The file on the screen, rendered. Asked for by the reader, never ahead.
-  /// Where an image of the version read is fetched, for the rendered file.
-  function imageUrl(path: string): string {
-    return api.blobUrl(changeKey.value ?? '', path, patchSet.value);
+  /// Where an image of either side of the diff is fetched: the new side for
+  /// a figure of the rendered file, both sides for an image of the change.
+  function imageUrl(path: string, side: Side = 'new'): string {
+    return api.blobUrl(changeKey.value ?? '', path, patchSet.value, side, against.value);
   }
 
   async function loadRendered(): Promise<string> {
@@ -1231,8 +1233,8 @@ export const useReview = defineStore('review', () => {
       const was = filePath.value;
       files.value = await track(filesLoading, api.files(key, patchSet.value, base, ignoreWs.value));
 
-      const stays = files.value.find((f) => f.path === was && !f.binary);
-      const first = stays ?? files.value.find((f) => !f.binary);
+      const stays = files.value.find((f) => f.path === was && readable(f));
+      const first = stays ?? files.value.find((f) => readable(f));
       const read = first
         ? await track(diffLoading, api.diff(key, first.path, patchSet.value, base, ignoreWs.value))
         : null;

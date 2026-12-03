@@ -26,6 +26,7 @@ import type {
   Row,
   Sent,
   Series,
+  Side,
   SessionBody,
   Activity,
   TraceLines,
@@ -161,8 +162,13 @@ export const api = {
 
   /// Where an image of the tree is read. An address, not a call: the
   /// browser fetches it for an `<img>`, with the cookie of the session.
-  blobUrl: (key: string, path: string, ps?: number) =>
-    `/api/changes/${encodeURIComponent(key)}/blob${query({ path, ps: num(ps) })}`,
+  /// The old side is the base of the diff, which `base` names.
+  blobUrl: (key: string, path: string, ps?: number, side: Side = 'new', base?: string) =>
+    `/api/changes/${encodeURIComponent(key)}/blob${query({
+      path,
+      ps: num(ps),
+      ...(side === 'old' ? { side, base } : {}),
+    })}`,
 
   patchSets: (key: string) => call<PatchSets>(`/api/changes/${encodeURIComponent(key)}/patchsets`),
 

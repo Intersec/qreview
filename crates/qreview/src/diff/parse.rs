@@ -3,7 +3,7 @@
 //! A pure function from text to structure, so every shape we have seen can
 //! become a case in the corpus.
 
-use crate::model::{FileDiff, FileEntry, FileStatus, Hunk, Row, RowKind};
+use crate::model::{FileDiff, FileEntry, FileStatus, Hunk, Preview, Row, RowKind};
 
 /// Parse the output of `git diff-tree -p`.
 pub fn parse(patch: &str) -> Vec<FileDiff> {
@@ -195,6 +195,7 @@ impl Builder {
             line_count: None,
             rendered: false,
             file: FileEntry {
+                preview: Preview::of(&self.path).map(|(preview, _)| preview),
                 path: self.path,
                 old_path: match self.status {
                     FileStatus::Renamed | FileStatus::Copied => self.old_path,

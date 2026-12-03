@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { COMMIT_MSG } from '@/diff/paths';
+import { COMMIT_MSG, readable as canRead } from '@/diff/paths';
 import type { ChangeSummary, FileEntry, GerritChange } from '@/api/types';
 
 const props = defineProps<{
@@ -12,7 +12,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ step: [by: number] }>();
 
-const readable = computed(() => props.files.filter((f) => !f.binary));
+const readable = computed(() => props.files.filter(canRead));
 const at = computed(() => readable.value.findIndex((f) => f.path === props.filePath));
 /// The place among every file, a binary one included, as Gerrit counts.
 const place = computed(() => props.files.findIndex((f) => f.path === props.filePath));

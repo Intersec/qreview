@@ -25,6 +25,7 @@ import FileTable from './components/gerrit-like/FileTable.vue';
 import RelationChain from './components/gerrit-like/RelationChain.vue';
 import { useReview, type Remark } from './stores/review';
 import { THREADS } from './diff/threads';
+import { readable } from './diff/paths';
 import { any as anyDraft } from './diff/drafts';
 import { describe as describeTask } from './activity';
 import { show as showSignal, signalOf } from './favicon';
@@ -428,7 +429,7 @@ async function followThread(id: string) {
 
 /// Move to the file before or after the one being read.
 function stepFile(by: number) {
-  const paths = files.value.filter((f) => !f.binary).map((f) => f.path);
+  const paths = files.value.filter(readable).map((f) => f.path);
   const at = filePath.value === null ? -1 : paths.indexOf(filePath.value);
   const next = paths[Math.min(Math.max(at + by, 0), paths.length - 1)];
   if (next) {

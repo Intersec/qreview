@@ -53,6 +53,7 @@ pub fn entry(old: &str, new: &str) -> FileEntry {
         removed,
         old_mode: None,
         new_mode: None,
+        preview: None,
     }
 }
 
