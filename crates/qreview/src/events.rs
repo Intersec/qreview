@@ -90,7 +90,9 @@ pub struct Batch {
     pub left: bool,
     /// What the agent does now, so the page can name it.
     pub task: Option<Task>,
-    /// A digest of `agent`, `working`, `left` and `task`. A page sends back
+    /// The agent process that the server started, if any.
+    pub process: crate::launch::State,
+    /// A digest of `agent`, `working`, `left`, `task` and `process`. A page sends back
     /// the last one it got, and its next wait answers at once if it changed.
     pub state: String,
 }
@@ -143,6 +145,7 @@ pub struct Events {
     closed: std::sync::atomic::AtomicBool,
     agent: Mutex<Listening>,
     pages: Mutex<Pages>,
+    process: Mutex<crate::launch::State>,
 }
 
 /// The pages of the review that hold a wait open.
@@ -339,6 +342,12 @@ impl Events {
         })
     }
 
+    /// The agent process started, exited or stopped: the pages show it.
+    pub fn set_process(&self, state: crate::launch::State) {
+        *self.process.lock().expect("the process state is poisoned") = state;
+        self.notify.notify_waiters();
+    }
+
     pub fn push(&self, kind: Kind, author: Author, key: &str, id: Option<&str>) {
         self.push_with(kind, author, key, id, None);
     }
@@ -431,9 +440,10 @@ impl Events {
         let agent = self.agent_listens();
         let left = self.agent_left();
         let task = self.agent_task();
+        let process = *self.process.lock().expect("the process state is poisoned");
         let state = {
             let mut hasher = std::hash::DefaultHasher::new();
-            (agent, working, left, &task).hash(&mut hasher);
+            (agent, working, left, &task, process).hash(&mut hasher);
             format!("{:016x}", hasher.finish())
         };
         let log = self.log.lock().expect("the event log is poisoned");
@@ -448,6 +458,7 @@ impl Events {
                 working,
                 left,
                 task: task.clone(),
+                process,
                 state: state.clone(),
             };
         }
@@ -463,6 +474,7 @@ impl Events {
                 working,
                 left,
                 task: task.clone(),
+                process,
                 state: state.clone(),
             };
         }
@@ -474,6 +486,7 @@ impl Events {
             working,
             left,
             task,
+            process,
             state,
         }
     }
@@ -693,6 +706,32 @@ mod tests {
         )
         .await;
         assert!(held.is_err(), "the page knows of the agent: nothing to say");
+    }
+
+    #[tokio::test]
+    async fn a_wait_wakes_when_the_agent_process_starts_and_the_state_tells_it() {
+        use crate::launch::State;
+        let events = Arc::new(Events::default());
+        let start = events.after(None, SHORT, None).await;
+        assert_eq!(start.process, State::Absent);
+
+        let waiting = tokio::spawn({
+            let events = Arc::clone(&events);
+            async move {
+                events
+                    .after(Some(start.next), Duration::from_secs(30), None)
+                    .await
+            }
+        });
+        tokio::time::sleep(SHORT).await;
+        events.set_process(State::Running);
+
+        let woke = tokio::time::timeout(Duration::from_secs(1), waiting)
+            .await
+            .expect("the wait slept through the start")
+            .unwrap();
+        assert_eq!(woke.process, State::Running);
+        assert_ne!(woke.state, start.state);
     }
 
     #[tokio::test]

@@ -4,6 +4,7 @@
 //! interface never has to guess what came back.
 
 pub mod auth;
+mod pane;
 
 use std::sync::Arc;
 
@@ -47,6 +48,8 @@ pub struct AppState {
     themes: Option<Arc<std::path::PathBuf>>,
     /// What the terminal must say about the themes read again.
     pub notes: Arc<crate::status::Notes>,
+    /// The agent that the page can start, in a terminal pane.
+    pub launcher: Arc<crate::launch::Launcher>,
 }
 
 /// What the server is doing, as the read-ahead task needs to know it.
@@ -73,7 +76,26 @@ impl AppState {
             events: Arc::new(Events::default()),
             themes: None,
             notes: Arc::new(crate::status::Notes::default()),
+            launcher: crate::launch::Launcher::new(None, [], std::path::PathBuf::from(".")),
         }
+    }
+
+    /// The agent that the page starts. Its state reaches the waits of the
+    /// pages, so the pane and the top bar follow it.
+    pub fn with_launcher(mut self, launcher: Arc<crate::launch::Launcher>) -> Self {
+        let mut status = launcher.watch();
+        let events = self.events.clone();
+        tokio::spawn(async move {
+            loop {
+                let state = status.borrow_and_update().state;
+                events.set_process(state);
+                if status.changed().await.is_err() {
+                    break;
+                }
+            }
+        });
+        self.launcher = launcher;
+        self
     }
 
     /// The configuration this run started with, and where it came from.
@@ -167,6 +189,10 @@ pub fn app(state: AppState) -> Router {
         .route("/api/update", get(update))
         .route("/api/export", get(export))
         .route("/api/config", get(config).put(save_config))
+        .route("/api/agent", get(pane::status))
+        .route("/api/agent/start", post(pane::start))
+        .route("/api/agent/stop", post(pane::stop))
+        .route("/api/agent/tty", get(pane::tty))
         .route("/api/changes/{key}/lines", get(lines))
         .route("/api/changes/{key}/rendered", get(rendered))
         .route("/api/changes/{key}/blob", get(blob))
@@ -2625,6 +2651,75 @@ mod tests {
 
         assert_eq!(status, StatusCode::FORBIDDEN);
         assert_eq!(body["error"]["code"], "reader_only");
+    }
+
+    #[tokio::test]
+    async fn without_an_agent_command_the_page_starts_nothing() {
+        let repo = fixture().await;
+        let server = server(&repo).await;
+
+        let (status, body) = json(server.clone(), get_with_cookie("/api/agent", TOKEN)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["state"], "absent");
+        assert_eq!(body["command"], serde_json::Value::Null);
+
+        let (status, body) = json(server, post("/api/agent/start", "")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+
+    /// An agent in a sandbox must not drive an agent outside it.
+    #[tokio::test]
+    async fn the_routes_of_the_agent_refuse_the_socket() {
+        let repo = fixture().await;
+        let server = on_socket(server(&repo).await);
+
+        for request in [
+            get_with_cookie("/api/agent", TOKEN),
+            post("/api/agent/start", ""),
+            post("/api/agent/stop", ""),
+            get_with_cookie("/api/agent/tty", TOKEN),
+        ] {
+            let uri = request.uri().clone();
+            let (status, body) = json(server.clone(), request).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{uri}");
+            assert_eq!(body["error"]["code"], "reader_only", "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_page_starts_and_stops_the_agent_and_the_events_follow() {
+        let repo = fixture().await;
+        let argv = ["sh", "-c", "read line"].map(str::to_owned).to_vec();
+        let launcher = crate::launch::Launcher::new(Some(argv), [], repo.path().to_owned());
+        let state = AppState::new(session_of(&repo, Options::new()).await, TOKEN.to_owned())
+            .with_launcher(launcher);
+        let server = app(state.clone());
+        let start = state
+            .events
+            .after(None, std::time::Duration::ZERO, None)
+            .await;
+
+        let (status, body) = json(server.clone(), post("/api/agent/start", "")).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["state"], "running");
+        let (status, _) = json(server.clone(), post("/api/agent/start", "")).await;
+        assert_eq!(status, StatusCode::CONFLICT, "one agent at a time");
+
+        let woke = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            state.events.after(
+                Some(start.next),
+                std::time::Duration::from_secs(30),
+                Some(&start.state),
+            ),
+        )
+        .await
+        .expect("the page did not hear of the start");
+        assert_eq!(woke.process, crate::launch::State::Running);
+
+        let (status, body) = json(server, post("/api/agent/stop", "")).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["state"], "exited");
     }
 
     #[tokio::test]

@@ -144,9 +144,15 @@ async fn main() -> Result<()> {
     }
 
     let token = auth::new_token();
+    let launcher = qreview::launch::Launcher::new(
+        config.agent.command.clone(),
+        config.agent.env.clone(),
+        root.clone(),
+    );
     let state = AppState::new(session, token.clone())
         .with_config(config.clone(), root.clone())
-        .with_themes(config::theme_dir());
+        .with_themes(config::theme_dir())
+        .with_launcher(launcher);
 
     // While the reader reads the change the page opens on, the server reads
     // the file list of the others. See `api::read_ahead`.
@@ -310,6 +316,7 @@ async fn serve(port: u16, state: AppState, no_open: bool, home: &agent::Home) ->
     let notes = state.notes.clone();
     let token = state.token.clone();
     let token = token.as_str();
+    let launcher = state.launcher.clone();
     let app = api::app(state);
 
     // The loopback address only. Never another interface.
@@ -394,6 +401,9 @@ async fn serve(port: u16, state: AppState, no_open: bool, home: &agent::Home) ->
         }
         () = deadline => Ok(()),
     };
+
+    // The agent stops with the server, as with a terminal that closes.
+    launcher.stop(qreview::launch::STOP_GRACE).await;
 
     if let Some(address) = announced {
         agent::address::remove(home, &address);
