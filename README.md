@@ -153,7 +153,10 @@ qreview wait --agent Claude   # block until you ask, print the thread as JSON
 qreview export --json         # the open threads, each comment with its id
 qreview migrate --from 4a91… --done c-5b72…  # after an amend, see below
 qreview refresh               # read the repository again
+qreview target                # the commit that the page shows, as JSON
 ```
+
+The agent works on the commit that the page shows, not on `HEAD`: with `qreview <gerrit-url>`, your worktree holds another branch. `qreview target` tells it which commit that is, and the agent reads its files from git, not from the disk. Another skill that you run in the session, such as a review, gets that commit too. Its findings become remarks on their lines, and the code changes only when you ask for a fix.
 
 The agent answers when you ask it, one thread at a time: **Ask agent** on a
 thread, or **Save and ask** in a comment box. **Ctrl+Shift+Enter** does
