@@ -195,6 +195,14 @@ function save() {
       </label>
 
       <p class="panel-note">
+        Agent:
+        <code v-if="config.agent?.command">{{ config.agent.command.join(' ') }}</code>
+        <template v-else>none.</template>
+        Set <code>agent.command</code> in <code>~/.config/qreview/config.json</code> by hand: the
+        panel never writes the command that the server runs.
+      </p>
+
+      <p class="panel-note">
         Kept in <code>~/.config/qreview/config.json</code>, so the next run starts this way. Your
         themes are the <code>.css</code> files in <code>~/.config/qreview/themes/</code>. A file
         there replaces the bundled theme of the same name.

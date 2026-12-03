@@ -24,6 +24,7 @@ import ShortcutHelp from './components/ShortcutHelp.vue';
 import LoadingVeil from './components/LoadingVeil.vue';
 import MergeBar from './components/MergeBar.vue';
 import PaneSplit from './components/PaneSplit.vue';
+import AgentPane from './components/AgentPane.vue';
 import PatchSetBar from './components/PatchSetBar.vue';
 import ChangeInfo from './components/ChangeInfo.vue';
 import SidePane from './components/SidePane.vue';
@@ -89,6 +90,7 @@ const {
   blockedFiles,
   agent,
   agentLeft,
+  process,
   task,
   working,
   stopped,
@@ -613,6 +615,36 @@ const unresolvedHere = computed(
 );
 const fileTable = ref<InstanceType<typeof FileTable> | null>(null);
 
+/// The agent that the server starts, in a pane on the right. The browser
+/// keeps whether it shows and how wide it is, as for the series pane.
+const hasAgent = computed(() => Boolean(config.value?.agent?.command));
+const agentShown = ref(localStorage.getItem('qreview.agent') === 'shown');
+const AGENT_MIN = 280;
+const agentWidth = ref(Number(localStorage.getItem('qreview.agent.width')) || 560);
+const agentPane = ref<InstanceType<typeof AgentPane> | null>(null);
+const showAgent = computed(() => hasAgent.value && agentShown.value);
+
+function setAgentShown(shown: boolean) {
+  agentShown.value = shown;
+  localStorage.setItem('qreview.agent', shown ? 'shown' : 'hidden');
+}
+
+/// Show the pane and put the keyboard in the terminal.
+function toAgent() {
+  setAgentShown(true);
+  void nextTick(() => agentPane.value?.focus());
+}
+
+/// The bar sits left of the pane: a move to the right narrows it.
+function widenAgent(by: number) {
+  const room = Math.max(AGENT_MIN, window.innerWidth - 360);
+  agentWidth.value = Math.min(Math.max(agentWidth.value - by, AGENT_MIN), room);
+}
+
+function keepAgentWidth() {
+  localStorage.setItem('qreview.agent.width', String(Math.round(agentWidth.value)));
+}
+
 function toggleSide() {
   if (narrow.value) {
     drawer.value = !drawer.value;
@@ -1009,6 +1041,16 @@ onBeforeUnmount(() => {
           >
             ?<span class="in-menu"> Keyboard shortcuts</span>
           </button>
+          <button
+            v-if="hasAgent"
+            type="button"
+            class="chip"
+            :aria-pressed="showAgent"
+            title="Show or hide the agent"
+            @click="showAgent ? setAgentShown(false) : toAgent()"
+          >
+            Agent
+          </button>
           <button type="button" class="chip" title="Preferences ( , )" @click="prefs = true">
             ⚙<span class="in-menu"> Preferences</span>
           </button>
@@ -1062,20 +1104,200 @@ onBeforeUnmount(() => {
        and the banner above already gives it. -->
     <p v-if="error && !stopped" role="alert" class="error">{{ error }}</p>
 
-    <main v-if="series && gerritLike" class="body gerrit-like">
-      <section class="work">
-        <!-- The page of one file, as the diff page of Gerrit: the change and
+    <div class="stage">
+      <main v-if="series && gerritLike" class="body gerrit-like">
+        <section class="work">
+          <!-- The page of one file, as the diff page of Gerrit: the change and
              the file on top, the versions under them, then the diff. -->
-        <template v-if="fileView">
-          <FileHeader
+          <template v-if="fileView">
+            <FileHeader
+              :change="change"
+              :gerrit="gerrit"
+              :files="files"
+              :file-path="filePath"
+              @open="goToFilePage"
+              @step="stepFile"
+              @up="goUp"
+            />
+            <PatchSetBar
+              :sets="patchSets"
+              :current="patchSet"
+              :against="against"
+              :gerrit="gerrit"
+              :parents="change?.parents ?? []"
+              @open="goToVersion"
+              @fetch="review.fetchPatchSet"
+            />
+            <MergeBar
+              v-if="onMerge"
+              :base="against"
+              :list="mergeList"
+              @show-list="review.loadMergeList()"
+            />
+            <div class="diff-slot">
+              <DiffView v-if="diff" ref="diffView" class="grow" v-bind="diffBinds" v-on="diffOn" />
+              <LoadingVeil :when="loadingDiff || loadingFiles" label="Reading the file" />
+            </div>
+          </template>
+          <!-- The change page of Gerrit: what the server knows, the message
+             and the relation chain on top, then the versions and the files.
+             The page scrolls as one, and a diff opens under its row. -->
+          <template v-else>
+            <ChangeBar
+              :change="change"
+              :files="files"
+              :file-path="filePath"
+              :gerrit="gerrit"
+              @step="stepFile"
+            />
+            <div class="change-page">
+              <div class="change-head">
+                <ChangeInfo boxed :gerrit="gerrit" :sets="patchSets" :change="change" />
+                <CommitMessage :change-key="changeKey" :patch-set="patchSet" :change="change" />
+                <RelationChain
+                  :series="series"
+                  :selected="changeKey"
+                  :busy="busy"
+                  :batch="batchSize"
+                  :counts="listedCount"
+                  :gerrit-counts="gerritCounts"
+                  @open-change="goToChange"
+                  @mark="review.markChange"
+                  @more="(count?: number) => review.loadMore(count)"
+                />
+              </div>
+              <PatchSetBar
+                :sets="patchSets"
+                :current="patchSet"
+                :against="against"
+                :gerrit="gerrit"
+                :parents="change?.parents ?? []"
+                @open="goToVersion"
+                @fetch="review.fetchPatchSet"
+              />
+              <MergeBar
+                v-if="onMerge"
+                :base="against"
+                :list="mergeList"
+                @show-list="review.loadMergeList()"
+              />
+              <div class="tabs" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  class="tab"
+                  :aria-selected="tab === 'files'"
+                  @click="tab = 'files'"
+                >
+                  Files
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  class="tab"
+                  :aria-selected="tab === 'comments'"
+                  @click="tab = 'comments'"
+                >
+                  Comments
+                  <span v-if="unresolvedHere > 0" class="tab-count">{{ unresolvedHere }}</span>
+                </button>
+              </div>
+              <FileTable
+                v-if="tab === 'files'"
+                ref="fileTable"
+                :files="files"
+                :file-path="filePath"
+                :loading="loadingFiles"
+                :in-file="inFile"
+                :posted-in-file="postedInFile"
+                :open-ready="diff !== null && diff.path === filePath"
+                @toggle="toggleFile"
+                @open="goToFilePage"
+              >
+                <template #open>
+                  <div class="inline-diff">
+                    <DiffView
+                      v-if="diff"
+                      ref="diffView"
+                      class="grow"
+                      v-bind="diffBinds"
+                      v-on="diffOn"
+                    />
+                    <LoadingVeil :when="loadingDiff" label="Reading the file" />
+                  </div>
+                </template>
+              </FileTable>
+              <CommentsTab
+                v-else
+                :threads="threadsHere"
+                :remarks="remarksHere"
+                :rest="gerritThreads.length > 0"
+                :gerrit="gerrit !== null"
+                @go="(remark) => changeKey && goToComment(changeKey, remark)"
+              />
+              <p v-if="files.length === 0 && !loadingFiles" class="note">
+                This change touches no file.
+              </p>
+            </div>
+          </template>
+        </section>
+      </main>
+      <!-- The classic layout: the series pane on the left, one diff on the
+         right. -->
+      <main
+        v-else-if="series"
+        class="body"
+        :class="{ 'no-side': !showSide || narrow, drawer: narrow && showSide }"
+        :style="
+          showSide && !narrow
+            ? { gridTemplateColumns: `${sideWidth}px 6px minmax(0, 1fr)` }
+            : undefined
+        "
+      >
+        <!-- On a narrow window the pane is a drawer, and a tap beside it
+           closes it. -->
+        <div v-if="narrow && showSide" class="scrim" aria-hidden="true" @click="drawer = false" />
+        <SidePane
+          v-if="showSide"
+          ref="pane"
+          :series="series"
+          :selected="changeKey"
+          :files="files"
+          :file-path="filePath"
+          :busy="busy"
+          :batch="batchSize"
+          :loading-files="loadingFiles"
+          :counts="listedCount"
+          :gerrit-counts="gerritCounts"
+          :gerrit-waiting="gerritWaiting"
+          :gerrit-reading="gerritReading"
+          :written="written"
+          :in-file="inFile"
+          :posted-in-file="postedInFile"
+          @open-change="goToChange"
+          @open-file="goToFile"
+          @go="goToComment"
+          @mark="review.markChange"
+          @more="(count?: number) => review.loadMore(count)"
+        />
+
+        <PaneSplit
+          v-if="showSide && !narrow"
+          direction="vertical"
+          label="Make the series pane wider or narrower"
+          @move="widen"
+          @done="keepWidth"
+        />
+
+        <section class="work">
+          <ChangeBar
             :change="change"
-            :gerrit="gerrit"
             :files="files"
             :file-path="filePath"
-            @open="goToFilePage"
+            :gerrit="gerrit"
             @step="stepFile"
-            @up="goUp"
           />
+          <ChangeInfo :gerrit="gerrit" :sets="patchSets" />
           <PatchSetBar
             :sets="patchSets"
             :current="patchSet"
@@ -1093,198 +1315,43 @@ onBeforeUnmount(() => {
           />
           <div class="diff-slot">
             <DiffView v-if="diff" ref="diffView" class="grow" v-bind="diffBinds" v-on="diffOn" />
+            <p v-else class="note">
+              {{
+                files.length === 0
+                  ? 'This change touches no file.'
+                  : 'Pick a file to read its diff.'
+              }}
+            </p>
+            <!-- The file list is read first, and the diff on the screen is
+               the one from before until the new one lands. -->
             <LoadingVeil :when="loadingDiff || loadingFiles" label="Reading the file" />
           </div>
-        </template>
-        <!-- The change page of Gerrit: what the server knows, the message
-             and the relation chain on top, then the versions and the files.
-             The page scrolls as one, and a diff opens under its row. -->
-        <template v-else>
-          <ChangeBar
-            :change="change"
-            :files="files"
-            :file-path="filePath"
-            :gerrit="gerrit"
-            @step="stepFile"
-          />
-          <div class="change-page">
-            <div class="change-head">
-              <ChangeInfo boxed :gerrit="gerrit" :sets="patchSets" :change="change" />
-              <CommitMessage :change-key="changeKey" :patch-set="patchSet" :change="change" />
-              <RelationChain
-                :series="series"
-                :selected="changeKey"
-                :busy="busy"
-                :batch="batchSize"
-                :counts="listedCount"
-                :gerrit-counts="gerritCounts"
-                @open-change="goToChange"
-                @mark="review.markChange"
-                @more="(count?: number) => review.loadMore(count)"
-              />
-            </div>
-            <PatchSetBar
-              :sets="patchSets"
-              :current="patchSet"
-              :against="against"
-              :gerrit="gerrit"
-              :parents="change?.parents ?? []"
-              @open="goToVersion"
-              @fetch="review.fetchPatchSet"
-            />
-            <MergeBar
-              v-if="onMerge"
-              :base="against"
-              :list="mergeList"
-              @show-list="review.loadMergeList()"
-            />
-            <div class="tabs" role="tablist">
-              <button
-                type="button"
-                role="tab"
-                class="tab"
-                :aria-selected="tab === 'files'"
-                @click="tab = 'files'"
-              >
-                Files
-              </button>
-              <button
-                type="button"
-                role="tab"
-                class="tab"
-                :aria-selected="tab === 'comments'"
-                @click="tab = 'comments'"
-              >
-                Comments
-                <span v-if="unresolvedHere > 0" class="tab-count">{{ unresolvedHere }}</span>
-              </button>
-            </div>
-            <FileTable
-              v-if="tab === 'files'"
-              ref="fileTable"
-              :files="files"
-              :file-path="filePath"
-              :loading="loadingFiles"
-              :in-file="inFile"
-              :posted-in-file="postedInFile"
-              :open-ready="diff !== null && diff.path === filePath"
-              @toggle="toggleFile"
-              @open="goToFilePage"
-            >
-              <template #open>
-                <div class="inline-diff">
-                  <DiffView
-                    v-if="diff"
-                    ref="diffView"
-                    class="grow"
-                    v-bind="diffBinds"
-                    v-on="diffOn"
-                  />
-                  <LoadingVeil :when="loadingDiff" label="Reading the file" />
-                </div>
-              </template>
-            </FileTable>
-            <CommentsTab
-              v-else
-              :threads="threadsHere"
-              :remarks="remarksHere"
-              :rest="gerritThreads.length > 0"
-              :gerrit="gerrit !== null"
-              @go="(remark) => changeKey && goToComment(changeKey, remark)"
-            />
-            <p v-if="files.length === 0 && !loadingFiles" class="note">
-              This change touches no file.
-            </p>
-          </div>
-        </template>
-      </section>
-    </main>
-    <!-- The classic layout: the series pane on the left, one diff on the
-         right. -->
-    <main
-      v-else-if="series"
-      class="body"
-      :class="{ 'no-side': !showSide || narrow, drawer: narrow && showSide }"
-      :style="
-        showSide && !narrow
-          ? { gridTemplateColumns: `${sideWidth}px 6px minmax(0, 1fr)` }
-          : undefined
-      "
-    >
-      <!-- On a narrow window the pane is a drawer, and a tap beside it
-           closes it. -->
-      <div v-if="narrow && showSide" class="scrim" aria-hidden="true" @click="drawer = false" />
-      <SidePane
-        v-if="showSide"
-        ref="pane"
-        :series="series"
-        :selected="changeKey"
-        :files="files"
-        :file-path="filePath"
-        :busy="busy"
-        :batch="batchSize"
-        :loading-files="loadingFiles"
-        :counts="listedCount"
-        :gerrit-counts="gerritCounts"
-        :gerrit-waiting="gerritWaiting"
-        :gerrit-reading="gerritReading"
-        :written="written"
-        :in-file="inFile"
-        :posted-in-file="postedInFile"
-        @open-change="goToChange"
-        @open-file="goToFile"
-        @go="goToComment"
-        @mark="review.markChange"
-        @more="(count?: number) => review.loadMore(count)"
-      />
+        </section>
+      </main>
 
-      <PaneSplit
-        v-if="showSide && !narrow"
-        direction="vertical"
-        label="Make the series pane wider or narrower"
-        @move="widen"
-        @done="keepWidth"
-      />
+      <p v-else class="note">Reading the repository…</p>
 
-      <section class="work">
-        <ChangeBar
-          :change="change"
-          :files="files"
-          :file-path="filePath"
-          :gerrit="gerrit"
-          @step="stepFile"
+      <!-- On a narrow window the pane covers the review, as the series
+           drawer does. -->
+      <template v-if="showAgent">
+        <PaneSplit
+          v-if="!narrow"
+          direction="vertical"
+          label="Make the agent pane wider or narrower"
+          @move="widenAgent"
+          @done="keepAgentWidth"
         />
-        <ChangeInfo :gerrit="gerrit" :sets="patchSets" />
-        <PatchSetBar
-          :sets="patchSets"
-          :current="patchSet"
-          :against="against"
-          :gerrit="gerrit"
-          :parents="change?.parents ?? []"
-          @open="goToVersion"
-          @fetch="review.fetchPatchSet"
+        <AgentPane
+          ref="agentPane"
+          :class="{ 'is-full': narrow }"
+          :style="narrow ? undefined : { width: `${agentWidth}px` }"
+          :process="process"
+          :stopped="stopped"
+          :theme-key="config?.ui.theme ?? ''"
+          @close="setAgentShown(false)"
         />
-        <MergeBar
-          v-if="onMerge"
-          :base="against"
-          :list="mergeList"
-          @show-list="review.loadMergeList()"
-        />
-        <div class="diff-slot">
-          <DiffView v-if="diff" ref="diffView" class="grow" v-bind="diffBinds" v-on="diffOn" />
-          <p v-else class="note">
-            {{
-              files.length === 0 ? 'This change touches no file.' : 'Pick a file to read its diff.'
-            }}
-          </p>
-          <!-- The file list is read first, and the diff on the screen is
-               the one from before until the new one lands. -->
-          <LoadingVeil :when="loadingDiff || loadingFiles" label="Reading the file" />
-        </div>
-      </section>
-    </main>
-
-    <p v-else class="note">Reading the repository…</p>
+      </template>
+    </div>
 
     <PreferencesDialog
       v-if="prefs && config"

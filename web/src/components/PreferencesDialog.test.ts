@@ -32,6 +32,7 @@ function config(theme: string): Config {
       syntax: true,
       showWhitespace: true,
     },
+    agent: { command: null, autostart: false },
   };
 }
 
