@@ -645,6 +645,13 @@ function keepAgentWidth() {
   localStorage.setItem('qreview.agent.width', String(Math.round(agentWidth.value)));
 }
 
+/// The banner of an agent that left: the server started it, so it can
+/// start it again. The pane says why, if it fails.
+async function startAgentAgain() {
+  toAgent();
+  await api.agentStart().catch(() => undefined);
+}
+
 function toggleSide() {
   if (narrow.value) {
     drawer.value = !drawer.value;
@@ -1096,6 +1103,10 @@ onBeforeUnmount(() => {
       <template v-if="unsaved">
         Copy your unsaved remarks first: a new server may not see them.
       </template>
+    </p>
+    <p v-else-if="agentLeft && hasAgent && process !== 'running'" role="status" class="agent-left">
+      The agent stopped.
+      <button type="button" class="action" @click="startAgentAgain">Start it again</button>
     </p>
     <p v-else-if="agentLeft" role="status" class="agent-left">
       The agent stopped listening. To reattach it, ask it to run <code>qreview wait</code> again.

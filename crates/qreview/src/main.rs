@@ -153,6 +153,14 @@ async fn main() -> Result<()> {
         .with_config(config.clone(), root.clone())
         .with_themes(config::theme_dir())
         .with_launcher(launcher);
+    if cli.starts_agent(config.agent.autostart) {
+        if let Err(error) = state.launcher.start() {
+            eprintln!("qreview: the agent did not start: {error}");
+        }
+        if let Some(reason) = state.launcher.status().reason {
+            eprintln!("qreview: {reason}");
+        }
+    }
 
     // While the reader reads the change the page opens on, the server reads
     // the file list of the others. See `api::read_ahead`.

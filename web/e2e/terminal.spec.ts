@@ -51,6 +51,35 @@ test('the reader starts the agent, types into it, and stops it', async ({ page }
   await expect(pane(page).getByRole('status')).toHaveText(/Stopped/);
 });
 
+test('a reload draws the screen again, and the agent goes on', async ({ page }) => {
+  await open(page, { agent: { command: FAKE, autostart: true } });
+  await agentButton(page).click();
+  await expect(screen(page)).toContainText('fake agent ready');
+
+  await page.reload();
+
+  await expect(pane(page).getByRole('status')).toHaveText('Running');
+  await expect(screen(page)).toContainText('fake agent ready');
+});
+
+test('a click moves the keys between the terminal and the review', async ({ page }) => {
+  await open(page, { agent: { command: FAKE, autostart: true } });
+
+  await agentButton(page).click();
+  await expect(screen(page)).toContainText('fake agent ready');
+  await pane(page).locator('.xterm-screen').click();
+  // In the terminal, ? is a letter for the agent, not the help of the review.
+  await page.keyboard.type('first?');
+  await page.keyboard.press('Enter');
+  await expect(screen(page)).toContainText('you said: first?');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  // A click on the review gives the keys back: ? opens its help.
+  await page.getByRole('button', { name: /long: touch two places/ }).click();
+  await page.keyboard.press('?');
+  await expect(page.getByRole('dialog')).toBeVisible();
+});
+
 test('a command that is not there says why', async ({ page }) => {
   await open(page, { agent: { command: ['qreview-no-such-agent'] } });
 
