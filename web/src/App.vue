@@ -39,6 +39,7 @@ import { any as anyDraft } from './diff/drafts';
 import { describe as describeTask } from './activity';
 import { show as showSignal, signalOf } from './favicon';
 import { applyTheme } from './colors';
+import { NARROW, UNIFIED_ONLY, useMedia } from './screen';
 import type { Anchor, Comment, Waiting } from './api/types';
 import type { BlameLine } from './diff/blame';
 
@@ -331,6 +332,8 @@ function goToChange(key: string) {
 }
 
 function goToFile(path: string) {
+  // The drawer stood over the diff the reader asked for.
+  drawer.value = false;
   const at = place.value;
   return goTo(at && { ...at, file: path }, review.openFile(path));
 }
@@ -386,6 +389,7 @@ async function goToComment(key: string, remark: Target) {
   // In the Gerrit-like layout a remark opens on the page of its file, as a
   // comment of Gerrit opens its diff page.
   const page = gerritLike.value && Boolean(anchor?.file);
+  drawer.value = false;
   const move = review.openRemark(key, remark);
   if (page) {
     fileView.value = true;
@@ -458,6 +462,16 @@ const helping = ref(false);
 const diffView = ref<InstanceType<typeof DiffView> | null>(null);
 const side = ref(localStorage.getItem('qreview.side') !== 'hidden');
 
+/// On a narrow window the series pane is a drawer over the diff. It opens
+/// on demand and closes once a file is picked. The choice kept for a wide
+/// window does not apply: an open pane there would hide the whole diff.
+const narrow = useMedia(NARROW);
+const drawer = ref(false);
+const showSide = computed(() => (narrow.value ? drawer.value : side.value));
+watch(narrow, () => {
+  drawer.value = false;
+});
+
 /// The buttons of the top bar go into a menu once they no longer fit on
 /// its line. The width decides, not a breakpoint: the counts, the state of
 /// the agent and the chips of Gerrit change what the bar needs.
@@ -509,13 +523,27 @@ function closeMenu(event: PointerEvent) {
   }
 }
 
+/// Two columns of code do not fit a narrow window, so the diff opens
+/// unified there, as on Gerrit. The reader can still switch, for this
+/// window only: the preference is for the wide one.
+const unifiedOnly = useMedia(UNIFIED_ONLY);
+const splitHere = ref(false);
+const shownSplit = computed(() => (unifiedOnly.value ? splitHere.value : split.value));
+function setSplit(value: boolean) {
+  if (unifiedOnly.value) {
+    splitHere.value = value;
+  } else {
+    review.setSplit(value);
+  }
+}
+
 /// What the diff view is given, wherever it stands: under its row, or on
 /// the page of its file.
 const diffBinds = computed(() => ({
   changeKey: changeKey.value ?? '',
   draftsMoved: draftsMoved.value,
   diff: diff.value!,
-  split: split.value,
+  split: shownSplit.value,
   wrap: wrap.value,
   comments: comments.value,
   stranded: stranded.value,
@@ -536,7 +564,7 @@ const diffBinds = computed(() => ({
 }));
 
 const diffOn = {
-  'update:split': (value: boolean) => review.setSplit(value),
+  'update:split': setSplit,
   'update:blame': () => review.toggleBlame(),
   'open-blame': (at: BlameLine) => goToBlame(at),
   'blame-shown': (commits: string[]) => review.findOnGerrit(commits),
@@ -586,6 +614,10 @@ const unresolvedHere = computed(
 const fileTable = ref<InstanceType<typeof FileTable> | null>(null);
 
 function toggleSide() {
+  if (narrow.value) {
+    drawer.value = !drawer.value;
+    return;
+  }
   side.value = !side.value;
   localStorage.setItem('qreview.side', side.value ? 'shown' : 'hidden');
 }
@@ -695,7 +727,7 @@ function onKey(event: KeyboardEvent) {
       review.toggleBlame();
       break;
     case 'm':
-      review.setSplit(!split.value);
+      setSplit(!shownSplit.value);
       break;
     case 'r':
       // Gerrit marks a file. qreview marks the change, as its series does.
@@ -713,6 +745,7 @@ function onKey(event: KeyboardEvent) {
       prefs.value = false;
       helping.value = false;
       menuOpen.value = false;
+      drawer.value = false;
       diffView.value?.clearPicked();
       break;
     case '/':
@@ -723,7 +756,7 @@ function onKey(event: KeyboardEvent) {
         tab.value = 'files';
         void nextTick(() => fileTable.value?.focusFilter());
       } else {
-        if (!side.value) {
+        if (!showSide.value) {
           toggleSide();
         }
         pane.value?.focusFilter();
@@ -836,11 +869,12 @@ onBeforeUnmount(() => {
         v-if="!gerritLike"
         type="button"
         class="side-toggle"
-        :aria-pressed="side"
+        aria-label="The series"
+        :aria-pressed="showSide"
         title="Show or hide the series ( u )"
         @click="toggleSide"
       >
-        {{ side ? '«' : '»' }}
+        {{ showSide ? '«' : '»' }}
       </button>
       <img class="logo" src="/logo.svg" alt="" width="18" height="18" />
       <h1>qreview</h1>
@@ -1170,11 +1204,18 @@ onBeforeUnmount(() => {
     <main
       v-else-if="series"
       class="body"
-      :class="side ? '' : 'no-side'"
-      :style="side ? { gridTemplateColumns: `${sideWidth}px 6px minmax(0, 1fr)` } : undefined"
+      :class="{ 'no-side': !showSide || narrow, drawer: narrow && showSide }"
+      :style="
+        showSide && !narrow
+          ? { gridTemplateColumns: `${sideWidth}px 6px minmax(0, 1fr)` }
+          : undefined
+      "
     >
+      <!-- On a narrow window the pane is a drawer, and a tap beside it
+           closes it. -->
+      <div v-if="narrow && showSide" class="scrim" aria-hidden="true" @click="drawer = false" />
       <SidePane
-        v-if="side"
+        v-if="showSide"
         ref="pane"
         :series="series"
         :selected="changeKey"
@@ -1198,7 +1239,7 @@ onBeforeUnmount(() => {
       />
 
       <PaneSplit
-        v-if="side"
+        v-if="showSide && !narrow"
         direction="vertical"
         label="Make the series pane wider or narrower"
         @move="widen"

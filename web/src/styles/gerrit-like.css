@@ -453,3 +453,95 @@
 .gerrit-like button:not(:disabled) {
   cursor: pointer;
 }
+
+/* ------------------------------------------------- a narrower column */
+
+/* Below 75em, the message and the relation chain stand one over the
+   other, beside the Change Info, as on Gerrit. The chain is no longer
+   squeezed to a column of single words. */
+@container work (max-width: 75em) {
+  .gerrit-like .change-head {
+    grid-template-columns: minmax(12rem, 18rem) minmax(0, 1fr);
+  }
+  .gerrit-like .change-head:not(:has(> .change-box)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .gerrit-like .change-head > .change-box {
+    grid-row: span 2;
+  }
+  .gerrit-like .commit-message,
+  .gerrit-like .relation-chain {
+    grid-column: -2;
+  }
+  .gerrit-like .commit-message pre {
+    max-width: none;
+  }
+}
+
+/* Below 50em, one column, as Gerrit on a phone: the boxes stand one over
+   the other, the file table loses its size bars, and a path shows its
+   file name rather than its first directories. */
+@container work (max-width: 50em) {
+  .gerrit-like .change-head,
+  .gerrit-like .change-head:not(:has(> .change-box)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .gerrit-like .change-head > .change-box {
+    grid-row: auto;
+  }
+  .gerrit-like .commit-message,
+  .gerrit-like .relation-chain {
+    grid-column: auto;
+  }
+  .gerrit-like .file-head,
+  .gerrit-like .file-row {
+    grid-template-columns: 1.6rem minmax(0, 1fr) max-content 5.5rem 1.5rem;
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+  .gerrit-like .file-size {
+    display: none;
+  }
+  .gerrit-like .file-row .file-dir {
+    display: none;
+  }
+  .gerrit-like .file-row .file-link:has(.file-dir)::before {
+    content: '…/';
+    color: var(--ink);
+  }
+  .gerrit-like .file-head-bar {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .gerrit-like .file-head-bar .subject {
+    flex: 1 1 100%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .gerrit-like .file-head-bar .file-pick {
+    flex: 1 1 10rem;
+    min-width: 0;
+  }
+  /* A thread is the line, who, and what: the tags wait on its page. */
+  .gerrit-like .comments-tab {
+    padding: 6px 6px 14px;
+  }
+  .gerrit-like .comment-row {
+    grid-template-columns: 4rem minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    row-gap: 0;
+    padding: 4px 6px;
+  }
+  .gerrit-like .comment-row .comment-who {
+    grid-column: 2;
+  }
+  .gerrit-like .comment-row .comment-body {
+    grid-column: 2;
+  }
+  .gerrit-like .comment-row > .talk-tag,
+  .gerrit-like .comment-row > .quiet {
+    display: none;
+  }
+}
