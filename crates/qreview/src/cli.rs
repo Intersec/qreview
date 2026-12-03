@@ -24,6 +24,14 @@ pub struct Cli {
     #[arg(long)]
     pub no_gerrit: bool,
 
+    /// Start the agent of `agent.command` with the server.
+    #[arg(long, conflicts_with = "no_agent")]
+    pub agent: bool,
+
+    /// Do not start the agent, whatever `agent.autostart` says.
+    #[arg(long)]
+    pub no_agent: bool,
+
     /// Do not show the tracked changes that are not committed.
     #[arg(long)]
     pub no_worktree: bool,
@@ -149,6 +157,14 @@ pub enum Command {
     Skill,
 }
 
+impl Cli {
+    /// Whether the agent starts with the server: the flags of this run
+    /// first, then `agent.autostart`.
+    pub fn starts_agent(&self, autostart: bool) -> bool {
+        !self.no_agent && (self.agent || autostart)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,6 +222,17 @@ mod tests {
             cli.command,
             Some(Command::Wait { timeout: None, .. })
         ));
+    }
+
+    #[test]
+    fn the_flags_of_the_run_win_over_autostart() {
+        let parse = |args: &[&str]| Cli::try_parse_from(args).unwrap();
+
+        assert!(!parse(&["qreview"]).starts_agent(false), "off by default");
+        assert!(parse(&["qreview"]).starts_agent(true));
+        assert!(parse(&["qreview", "--agent"]).starts_agent(false));
+        assert!(!parse(&["qreview", "--no-agent"]).starts_agent(true));
+        assert!(Cli::try_parse_from(["qreview", "--agent", "--no-agent"]).is_err());
     }
 
     #[test]
