@@ -7,6 +7,7 @@ import CommentCard from './CommentCard.vue';
 import ContextBar from './ContextBar.vue';
 import CommentCell from './CommentCell.vue';
 import DiffRow from './DiffRow.vue';
+import ImageView from './ImageView.vue';
 import PaneSplit from './PaneSplit.vue';
 import PostedCard from './PostedCard.vue';
 import RenderedView from './RenderedView.vue';
@@ -45,8 +46,9 @@ const props = defineProps<{
   loadLines: (from: number, to: number) => Promise<Row[]>;
   /// Read the file rendered, when it is Markdown or AsciiDoc.
   loadRendered: () => Promise<string>;
-  /// Where an image of the version read is fetched.
-  imageUrl: (path: string) => string;
+  /// Where an image of either side of the diff is fetched. The new side is
+  /// the version read.
+  imageUrl: (path: string, side?: Side) => string;
   /// The comments whose line this version does not have any more.
   stranded: Comment[];
   /// The files of the change, so a remark about one it no longer touches
@@ -242,7 +244,10 @@ const aboutFile = ref(false);
 /// renders before they ask, and the pane stays open from one rendered file
 /// to the next until they hide it.
 const rendered = ref(false);
-const beside = computed(() => rendered.value && props.diff.rendered === true);
+/// An image that git reads as text, an SVG, is drawn beside its diff. A
+/// binary image is drawn in the place of the diff it does not have.
+const drawable = computed(() => props.diff.preview === 'image' && !props.diff.binary);
+const beside = computed(() => rendered.value && (props.diff.rendered === true || drawable.value));
 /// Beside the pane, the diff has half the width. A table as wide as its
 /// longest line would push the bar of a gap under the pane.
 const wraps = computed(() => props.wrap || beside.value);
@@ -1531,7 +1536,7 @@ function toggle(row: Row | null, column: Side) {
           {{ isHome ? 'Comment on the change' : 'Comment on the file' }}
         </button>
         <button
-          v-if="diff.rendered"
+          v-if="diff.rendered || drawable"
           type="button"
           class="chip"
           :aria-pressed="rendered"
@@ -1610,7 +1615,9 @@ function toggle(row: Row | null, column: Side) {
 
         <p v-if="modeChange(diff)" class="note mode-change">{{ modeChange(diff) }}.</p>
 
-        <p v-if="diff.binary" class="note">A binary file has no diff to read.</p>
+        <ImageView v-if="diff.binary && diff.preview === 'image'" :diff="diff" :url="imageUrl" />
+
+        <p v-else-if="diff.binary" class="note">A binary file has no diff to read.</p>
 
         <p v-else-if="diff.hunks.length === 0" class="note">Nothing changed inside this file.</p>
 
@@ -2113,8 +2120,17 @@ function toggle(row: Row | null, column: Side) {
         @done="keepRenderedShare"
       />
 
+      <aside
+        v-if="beside && drawable"
+        class="rendered-pane"
+        aria-label="The image, drawn"
+        :style="{ top: `${paneTop}px`, height: `${paneHeight}px` }"
+      >
+        <ImageView :diff="diff" :url="imageUrl" />
+      </aside>
+
       <RenderedView
-        v-if="beside"
+        v-else-if="beside"
         ref="renderedView"
         :diff="diff"
         :load="loadRendered"

@@ -593,6 +593,32 @@ its alternative text and a link. A relative
 link to another file shows its path and opens nothing, because that file is
 not always part of the change.
 
+### 3.9 An image, drawn
+
+An image file of the change is drawn, so that the reader sees what changed.
+The extension decides, as for the blob route: every image type, PNG, JPEG,
+GIF, WebP, SVG and the others. The file then carries `preview: "image"`.
+
+- An added image shows its new version. A deleted image shows its old
+  version. A changed image shows the old and the new version side by side.
+- Under each version, the page says its width and height in pixels and its
+  size in bytes. An SVG with no width or height has its bytes only.
+- **A binary image is drawn in place of its diff.** It has no diff, so
+  nothing else takes the place. The file lists open its row.
+- **An SVG is text for git, so its text diff stays the default.** A Show
+  rendered button draws both versions in the pane of section 3.8. The pane
+  does not follow the diff: a picture has no lines.
+
+Both versions come from the object database, through the blob route. With
+`side=old`, the route reads the left side of the diff: the base that `base`
+names, as on the diff route. The old side of a rename is read at its old
+path. The page fetches the bytes and draws them in an `<img>`, so an SVG runs
+no script. An image over 16 MiB is not drawn: the route answers an error,
+and the page shows it in the place of the picture.
+
+A remark on an image is a remark on the file. A remark on a region of the
+image, and modes to compare two versions, can come later.
+
 ## 4. Data model
 
 The types below are the contract between the two sides. The Rust structs in
@@ -663,6 +689,7 @@ type FileDiff = {
   removed: number;
   oldMode?: string;        // `100644`, `100755`… Both set only when the mode changes
   newMode?: string;
+  preview?: 'image';       // the browser can draw the file. See section 3.9
   hunks: Hunk[];
   rendered?: true;         // the file can be read rendered. See section 3.8
 };
@@ -1613,7 +1640,7 @@ All routes are under `/api`, all answers but a blob are JSON, all errors carry
 | `POST /api/gerrit/commits` | The page on Gerrit of each commit that the server holds. Body: `{ "commits": [sha] }`. Answers `{ "urls": { sha: url } }`. See section 6.5 |
 | `GET /api/changes/:key/lines?file=...&from=1&to=400` | A run of lines the diff left out, so the reader can open the context. A run of more than 2000 lines carries no syntax spans |
 | `GET /api/changes/:key/rendered?ps=2&base=parent&file=...` | A Markdown or AsciiDoc file of the version read, as HTML, with the marks of its diff against the base. See section 3.8 |
-| `GET /api/changes/:key/blob?ps=2&path=...` | An image in the tree of the version read, for a rendered file. Raw bytes, not JSON. See section 3.8 |
+| `GET /api/changes/:key/blob?ps=2&path=...` | An image in the tree of the version read: a figure of a rendered file, or an image file of the change. With `side=old`, the image on the left side of the diff, against the `base` of the diff route. Raw bytes, not JSON. See sections 3.8 and 3.9 |
 | `GET /api/changes/:key/patchsets` | The versions of the change, oldest first, and the change on Gerrit: its number, URL, project, branch, status, topic and owner |
 | `GET /api/changes/:key/posted?ps=2&base=ps:1` | The remarks already on Gerrit on the two versions read, each placed in its column. Over REST, each one carries the `id` of Gerrit, `thread` (the id of the remark that opens its thread), `inReplyTo`, `unresolved` and `updated`. Over ssh, the id is made from the place, `thread` is that id, and the other three are null. A remark on the `PARENT` side stands in the left column, and has no column when another version is on the left. A remark of an older patch set whose thread waits stands on the right with `ported: true`. A placement on a range carries `startChar` and `endChar` while its lines have not moved. See sections 6.3 and 6.8 |
 | `GET /api/changes/:key/mergelist` | The commits a merge brings in |

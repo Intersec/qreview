@@ -54,6 +54,8 @@ writeFileSync(
   join(gerritLike.fixture.bin!, 'comments.json'),
   `)]}'\n${JSON.stringify(GERRIT_THREADS)}\n`,
 );
+// A sixth one, whose newest change adds, changes and deletes images.
+const pictured = await start({ images: true });
 mkdirSync(OUT, { recursive: true });
 
 const browser = await chromium.launch({
@@ -166,6 +168,25 @@ for (const scheme of ['light', 'dark'] as const) {
   await page.mouse.up();
   await page.screenshot({ path: join(OUT, `${scheme}-rendered-wide.png`) });
   await page.getByRole('button', { name: 'Hide rendered' }).click();
+
+  // An image the change redrew: the old and the new version, side by side.
+  {
+    const drawn = await browser.newPage({
+      viewport: { width: 1600, height: 1000 },
+      colorScheme: scheme,
+    });
+    await drawn.goto(pictured.url);
+    await openChange(drawn, /docs: redraw the icons/);
+    await openFile(drawn, 'b.png');
+    await drawn.locator('.image-view figure[data-side="new"] img').waitFor();
+    await drawn.screenshot({ path: join(OUT, `${scheme}-image.png`) });
+    // An SVG, drawn beside its text diff.
+    await openFile(drawn, 'icon.svg');
+    await drawn.getByRole('button', { name: 'Show rendered' }).click();
+    await drawn.locator('.rendered-pane figure[data-side="new"] img').waitFor();
+    await drawn.screenshot({ path: join(OUT, `${scheme}-image-svg.png`) });
+    await drawn.close();
+  }
 
   // The panel, which is where the settings live now.
   await page.getByRole('button', { name: '⚙' }).click();
@@ -564,6 +585,7 @@ for (const theme of bundled) {
 }
 
 await browser.close();
+pictured.stop();
 gerritLike.stop();
 themed.stop();
 rebased.stop();

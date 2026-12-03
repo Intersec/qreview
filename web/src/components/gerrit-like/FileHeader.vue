@@ -4,7 +4,7 @@
 // back up on the right.
 
 import { computed } from 'vue';
-import { COMMIT_MSG, label } from '@/diff/paths';
+import { COMMIT_MSG, label, readable as canRead } from '@/diff/paths';
 import type { ChangeSummary, FileEntry, GerritChange } from '@/api/types';
 
 const props = defineProps<{
@@ -23,8 +23,9 @@ const emit = defineEmits<{
 /// Where the file stands among every file, a binary one included.
 const place = computed(() => props.files.findIndex((f) => f.path === props.filePath));
 
-/// The files that Prev and Next walk: a binary file has no diff to read.
-const readable = computed(() => props.files.filter((f) => !f.binary));
+/// The files that Prev and Next walk: a binary file that is not an image
+/// has nothing to read.
+const readable = computed(() => props.files.filter(canRead));
 const at = computed(() => readable.value.findIndex((f) => f.path === props.filePath));
 
 function name(file: FileEntry): string {
@@ -50,7 +51,7 @@ function name(file: FileEntry): string {
       :value="filePath ?? ''"
       @change="emit('open', ($event.target as HTMLSelectElement).value)"
     >
-      <option v-for="file in files" :key="file.path" :value="file.path" :disabled="file.binary">
+      <option v-for="file in files" :key="file.path" :value="file.path" :disabled="!canRead(file)">
         {{ name(file) }}
       </option>
     </select>

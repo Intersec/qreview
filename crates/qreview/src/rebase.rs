@@ -555,6 +555,7 @@ mod tests {
             removed: 0,
             old_mode: None,
             new_mode: None,
+            preview: None,
         }
     }
 

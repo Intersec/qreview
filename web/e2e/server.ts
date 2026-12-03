@@ -3,7 +3,7 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { addGuide, build, type Fixture } from './fixture.ts';
+import { addGuide, addImages, build, type Fixture } from './fixture.ts';
 
 export interface Running {
   url: string;
@@ -33,6 +33,8 @@ export async function start(
     dirty?: boolean;
     /// One more change on top, which adds a Markdown file.
     markdown?: boolean;
+    /// One more change on top, which adds, changes and deletes images.
+    images?: boolean;
     config?: object;
     /// Theme files of the user, by name, without `.css`.
     themes?: Record<string, string>;
@@ -52,6 +54,9 @@ export async function start(
   }
   if (options.markdown) {
     addGuide(fixture.repo);
+  }
+  if (options.images) {
+    addImages(fixture.repo);
   }
 
   // No test talks to a server. qreview asks its home whether a newer

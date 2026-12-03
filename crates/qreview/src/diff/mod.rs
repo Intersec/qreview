@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use anyhow::Result;
 
 use crate::git::exec::Git;
-use crate::model::{FileDiff, FileEntry, FileStatus, LineCount};
+use crate::model::{FileDiff, FileEntry, FileStatus, LineCount, Preview};
 
 pub use parse::parse;
 
@@ -329,6 +329,7 @@ fn parse_numstat<'a>(
         let binary = added == "-" || removed == "-";
 
         entries.push(FileEntry {
+            preview: Preview::of(&path).map(|(preview, _)| preview),
             path,
             old_path,
             status: FileStatus::Modified,

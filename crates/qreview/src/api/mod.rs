@@ -677,10 +677,14 @@ async fn rendered(
 struct BlobQuery {
     path: String,
     ps: Option<usize>,
+    base: Option<String>,
+    /// `old` reads the left side of the diff: the base that `base` names.
+    side: Option<String>,
 }
 
-/// An image of the tree of the version read, for a rendered file.
-/// Raw bytes, not JSON. See design section 3.8.
+/// An image of the tree of either side of the diff: an image file of the
+/// change, or a figure of a rendered file. Raw bytes, not JSON. See design
+/// sections 3.8 and 3.9.
 async fn blob(
     State(state): State<AppState>,
     Path(key): Path<String>,
@@ -690,7 +694,20 @@ async fn blob(
     let commit = target(&session, &key, query.ps).await?;
     let path = &query.path;
 
-    match session.image(&commit, path).await? {
+    let rev = match query.side.as_deref() {
+        None | Some("new") => commit,
+        Some("old") => {
+            let against = resolve_base(&session, &key, parse_base(query.base.as_deref())?).await?;
+            session.base_of(&commit, &against).await?
+        }
+        Some(other) => {
+            return Err(ApiError::bad_request(format!(
+                "side is old or new, not {other}"
+            )));
+        }
+    };
+
+    match session.image(&rev, path).await? {
         Image::Found { bytes, mime } => Ok((
             StatusCode::OK,
             [
@@ -3382,6 +3399,62 @@ mod tests {
         ] {
             let (got, _) = json(server.clone(), get_with_cookie(uri, TOKEN)).await;
             assert_eq!(got, status, "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn both_sides_of_a_changed_image_are_served() {
+        let repo = build_repo(&[
+            commit("base").file("docs/b.png", "\0old"),
+            commit("redraw the icons")
+                .file("docs/a.png", "\0added")
+                .file("docs/b.png", "\0new")
+                .change_id("Ipng"),
+        ])
+        .await;
+        let server = server(&repo).await;
+
+        let (_, files) = json(
+            server.clone(),
+            get_with_cookie("/api/changes/Ipng/files", TOKEN),
+        )
+        .await;
+        let b = files
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["path"] == "docs/b.png")
+            .unwrap();
+        assert_eq!(b["binary"], true);
+        assert_eq!(b["preview"], "image", "{b}");
+
+        for (uri, status, body) in [
+            ("path=docs/b.png", StatusCode::OK, "\0new"),
+            ("path=docs/b.png&side=new", StatusCode::OK, "\0new"),
+            ("path=docs/b.png&side=old", StatusCode::OK, "\0old"),
+            (
+                "path=docs/b.png&side=old&base=parent",
+                StatusCode::OK,
+                "\0old",
+            ),
+            ("path=docs/a.png&side=old", StatusCode::NOT_FOUND, ""),
+            ("path=docs/b.png&side=left", StatusCode::BAD_REQUEST, ""),
+        ] {
+            let response = server
+                .clone()
+                .oneshot(get_with_cookie(
+                    &format!("/api/changes/Ipng/blob?{uri}"),
+                    TOKEN,
+                ))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), status, "{uri}");
+            if status == StatusCode::OK {
+                let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
+                    .await
+                    .unwrap();
+                assert_eq!(&bytes[..], body.as_bytes(), "{uri}");
+            }
         }
     }
 
