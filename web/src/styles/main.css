@@ -1365,6 +1365,7 @@ tr.talk td {
   height: 100vh;
 }
 .top-bar {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -2241,4 +2242,65 @@ button.version:hover {
 }
 .show-ws .ws-error {
   background: var(--tok-invalid);
+}
+
+/* ------------------------------------------------- the top bar's menu */
+
+/* Wide enough, the buttons stand in the bar: the group is not a box. The
+   orders keep them where they stood before Send left the group. */
+.bar-tools {
+  display: contents;
+}
+.agent-working,
+.agent-on {
+  order: -2;
+}
+.chip-fix {
+  order: -1;
+}
+.copied,
+.server-waits {
+  order: 1;
+}
+.version {
+  order: 2;
+}
+.newer {
+  order: 3;
+}
+/* Too narrow, they go into a menu under the bar. */
+.bar-tools.is-menu {
+  position: absolute;
+  top: 100%;
+  right: 6px;
+  z-index: 40;
+  display: none;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  background: var(--page);
+  box-shadow: 0 8px 30px var(--shadow-strong);
+}
+.bar-tools.is-menu.is-open {
+  display: flex;
+}
+.bar-tools.is-menu .chip {
+  text-align: left;
+}
+.bar-tools.is-menu .version {
+  align-self: flex-end;
+}
+.menu-toggle {
+  flex: none;
+}
+
+/* An icon of the top bar says its name once it is in the menu. */
+.in-menu {
+  display: none;
+}
+.bar-tools.is-menu .in-menu {
+  display: inline;
 }
