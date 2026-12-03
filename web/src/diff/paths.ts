@@ -12,5 +12,5 @@ export function label(path: string): string {
 /// A file has something to read: a diff, or an image the browser draws.
 /// Any other binary file has neither.
 export function readable(file: { binary: boolean; preview?: string }): boolean {
-  return !file.binary || file.preview !== undefined;
+  return !file.binary || file.preview === 'image';
 }

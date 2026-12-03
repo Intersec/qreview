@@ -19,11 +19,11 @@ use crate::anchor::{self, Placed};
 use crate::comments::{EditComment, NewComment};
 use crate::events::{Batch, Events, Kind};
 use crate::git::merge::Base;
-use crate::model::{ChangeSummary, FileDiff, FileEntry, Series};
+use crate::model::{ChangeSummary, FileDiff, FileEntry, Preview, Series};
 use crate::patchset::PatchSet;
 use crate::session::Against;
 use crate::session::Session;
-use crate::session::{Image, Rendering};
+use crate::session::{Drawable, Rendering};
 use crate::store::model::{Author, ChangeFile, Comment, Side};
 
 #[derive(Clone)]
@@ -673,6 +673,11 @@ async fn rendered(
     }
 }
 
+/// What an HTML page of the repository may load: its own inline styles,
+/// and images and fonts written inside it. No script, and no request.
+const PAGE_POLICY: &str =
+    "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:";
+
 #[derive(Deserialize)]
 struct BlobQuery {
     path: String,
@@ -682,9 +687,9 @@ struct BlobQuery {
     side: Option<String>,
 }
 
-/// An image of the tree of either side of the diff: an image file of the
-/// change, or a figure of a rendered file. Raw bytes, not JSON. See design
-/// sections 3.8 and 3.9.
+/// A file of the tree of either side of the diff, for the browser to draw:
+/// an image file of the change, a figure of a rendered file, or an HTML
+/// page. Raw bytes, not JSON. See design sections 3.8, 3.9 and 3.10.
 async fn blob(
     State(state): State<AppState>,
     Path(key): Path<String>,
@@ -707,8 +712,12 @@ async fn blob(
         }
     };
 
-    match session.image(&rev, path).await? {
-        Image::Found { bytes, mime } => Ok((
+    match session.drawable(&rev, path).await? {
+        Drawable::Found {
+            bytes,
+            mime,
+            preview,
+        } => Ok((
             StatusCode::OK,
             [
                 (axum::http::header::CONTENT_TYPE, mime),
@@ -716,23 +725,27 @@ async fn blob(
                     axum::http::header::X_CONTENT_TYPE_OPTIONS,
                     "nosniff".to_owned(),
                 ),
-                // An SVG opened on its own is a page, and a page of the
-                // repository must run nothing on this origin.
+                // A file of the repository opened on its own is a page, and
+                // it must run nothing on this origin. A page also reaches
+                // nothing: opening a review must not touch the network.
                 (
                     axum::http::header::CONTENT_SECURITY_POLICY,
-                    "sandbox".to_owned(),
+                    match preview {
+                        Preview::Image => "sandbox".to_owned(),
+                        Preview::Page => PAGE_POLICY.to_owned(),
+                    },
                 ),
             ],
             bytes,
         )
             .into_response()),
-        Image::Missing => Err(ApiError::not_found(format!(
+        Drawable::Missing => Err(ApiError::not_found(format!(
             "{path} is not in this version"
         ))),
-        Image::NotImage => Err(ApiError::bad_request(format!(
-            "{path} is not an image of the tree"
+        Drawable::NotDrawable => Err(ApiError::bad_request(format!(
+            "{path} is neither an image nor an HTML page of the tree"
         ))),
-        Image::TooLarge => Err(ApiError::bad_request(format!(
+        Drawable::TooLarge => Err(ApiError::bad_request(format!(
             "{path} is larger than 16 MiB, so it is not served"
         ))),
     }
@@ -3456,6 +3469,48 @@ mod tests {
                 assert_eq!(&bytes[..], body.as_bytes(), "{uri}");
             }
         }
+    }
+
+    #[tokio::test]
+    async fn an_html_page_is_served_with_no_script_and_no_network() {
+        let page = "<p>Hello</p><script>alert(1)</script>\n";
+        let repo = build_repo(&[
+            commit("base").file("src/a.c", "int a;\n"),
+            commit("write the page")
+                .file("docs/index.html", page)
+                .change_id("Ihtml"),
+        ])
+        .await;
+        let server = server(&repo).await;
+
+        let (_, files) = json(
+            server.clone(),
+            get_with_cookie("/api/changes/Ihtml/files", TOKEN),
+        )
+        .await;
+        assert!(
+            files
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|f| f["path"] == "docs/index.html" && f["preview"] == "page"),
+            "{files}"
+        );
+
+        let response = server
+            .oneshot(get_with_cookie(
+                "/api/changes/Ihtml/blob?path=docs/index.html",
+                TOKEN,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let headers = response.headers();
+        assert_eq!(headers[header::CONTENT_TYPE], "text/html");
+        let policy = headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
+        assert!(policy.starts_with("sandbox;"), "{policy}");
+        assert!(policy.contains("default-src 'none'"), "{policy}");
+        assert!(!policy.contains("script-src"), "{policy}");
     }
 
     #[tokio::test]

@@ -74,6 +74,33 @@ test.describe('in the classic layout', () => {
   });
 });
 
+test('an HTML page is drawn on request, without its script', async ({ page }) => {
+  server = await start({ images: true });
+  await page.goto(server.url);
+  await openChange(page, /docs: redraw the icons/);
+  await openFile(page, 'page.html');
+  await expect(page.locator('table.code')).toBeVisible();
+
+  // The browser announces a request before the policy blocks it, so what
+  // counts is an answer.
+  const far: string[] = [];
+  const blocked: string[] = [];
+  page.on('response', (response) => {
+    if (!response.url().startsWith(server.url.split('/?')[0])) {
+      far.push(response.url());
+    }
+  });
+  page.on('requestfailed', (request) => blocked.push(request.failure()?.errorText ?? ''));
+  await page.getByRole('button', { name: 'Show rendered' }).click();
+  const pane = page.getByRole('complementary', { name: 'The page, drawn' });
+  await expect(pane).toContainText('Drawn without scripts and without network');
+  const frame = pane.frameLocator('iframe');
+  await expect(frame.locator('h1')).toHaveText('The page');
+  await expect(frame.locator('h1')).toHaveCSS('color', 'rgb(26, 115, 232)');
+  await expect.poll(() => blocked).toContain('csp');
+  expect(far, 'the page reaches no other host').toEqual([]);
+});
+
 test('a row of an image opens in the Gerrit-like layout', async ({ page }) => {
   server = await start({ images: true, config: { ui: { layout: 'gerrit-like' } } });
   await page.goto(server.url);

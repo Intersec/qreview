@@ -46,9 +46,9 @@ const props = defineProps<{
   loadLines: (from: number, to: number) => Promise<Row[]>;
   /// Read the file rendered, when it is Markdown or AsciiDoc.
   loadRendered: () => Promise<string>;
-  /// Where an image of either side of the diff is fetched. The new side is
-  /// the version read.
-  imageUrl: (path: string, side?: Side) => string;
+  /// Where a file that the browser draws is fetched, on either side of the
+  /// diff. The new side is the version read.
+  drawnUrl: (path: string, side?: Side) => string;
   /// The comments whose line this version does not have any more.
   stranded: Comment[];
   /// The files of the change, so a remark about one it no longer touches
@@ -247,7 +247,12 @@ const rendered = ref(false);
 /// An image that git reads as text, an SVG, is drawn beside its diff. A
 /// binary image is drawn in the place of the diff it does not have.
 const drawable = computed(() => props.diff.preview === 'image' && !props.diff.binary);
-const beside = computed(() => rendered.value && (props.diff.rendered === true || drawable.value));
+/// An HTML page is drawn beside its diff too. A deleted page has no new
+/// side to draw.
+const page = computed(() => props.diff.preview === 'page' && props.diff.status !== 'deleted');
+const beside = computed(
+  () => rendered.value && (props.diff.rendered === true || drawable.value || page.value),
+);
 /// Beside the pane, the diff has half the width. A table as wide as its
 /// longest line would push the bar of a gap under the pane.
 const wraps = computed(() => props.wrap || beside.value);
@@ -1536,7 +1541,7 @@ function toggle(row: Row | null, column: Side) {
           {{ isHome ? 'Comment on the change' : 'Comment on the file' }}
         </button>
         <button
-          v-if="diff.rendered || drawable"
+          v-if="diff.rendered || drawable || page"
           type="button"
           class="chip"
           :aria-pressed="rendered"
@@ -1615,7 +1620,7 @@ function toggle(row: Row | null, column: Side) {
 
         <p v-if="modeChange(diff)" class="note mode-change">{{ modeChange(diff) }}.</p>
 
-        <ImageView v-if="diff.binary && diff.preview === 'image'" :diff="diff" :url="imageUrl" />
+        <ImageView v-if="diff.binary && diff.preview === 'image'" :diff="diff" :url="drawnUrl" />
 
         <p v-else-if="diff.binary" class="note">A binary file has no diff to read.</p>
 
@@ -2126,7 +2131,22 @@ function toggle(row: Row | null, column: Side) {
         aria-label="The image, drawn"
         :style="{ top: `${paneTop}px`, height: `${paneHeight}px` }"
       >
-        <ImageView :diff="diff" :url="imageUrl" />
+        <ImageView :diff="diff" :url="drawnUrl" />
+      </aside>
+
+      <!-- The frame has no allow-scripts and no allow-same-origin, and the
+           server sends a policy that lets no request out. -->
+      <aside
+        v-else-if="beside && page"
+        class="rendered-pane page-pane"
+        aria-label="The page, drawn"
+        :style="{ top: `${paneTop}px`, height: `${paneHeight}px` }"
+      >
+        <p class="note warn">
+          Drawn without scripts and without network. Styles, images and fonts from other files do
+          not load, so the page can look different in a browser.
+        </p>
+        <iframe sandbox="" :src="drawnUrl(diff.path)" :title="`${diff.path}, drawn`" />
       </aside>
 
       <RenderedView
@@ -2134,7 +2154,7 @@ function toggle(row: Row | null, column: Side) {
         ref="renderedView"
         :diff="diff"
         :load="loadRendered"
-        :image-url="imageUrl"
+        :image-url="drawnUrl"
         :style="{ top: `${paneTop}px`, height: `${paneHeight}px` }"
         @ready="follow"
         @lead="lead"
