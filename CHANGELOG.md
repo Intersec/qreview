@@ -12,6 +12,43 @@ Changes that wait for a release are not written here. Each one is a file under
 
 <!-- The release script writes new versions under this line. -->
 
+## [0.22.0]
+
+### Added
+
+- **Agent pane** — qreview starts the agent of `agent.command` in a
+  terminal pane beside the review. `agent.autostart` or `--agent` starts
+  it with the server.
+- **The agent works on the commit that you read** — the page tells the
+  server which change and patch set it shows, and `qreview target` prints
+  it. The agent reads that commit, not `HEAD`, which matters with
+  `qreview <gerrit-url>`. It writes the findings of a review skill as
+  remarks instead of changing the code.
+- **HTML pages** — Show rendered draws an HTML file beside its diff, in a
+  frame that runs no script and loads nothing from the network. A warning
+  says that styles, images and fonts in other files do not load.
+- **Images** — an image of a change is drawn: the new version of an added
+  image, the old version of a deleted one, and both side by side for a
+  changed one, each with its size in pixels and in bytes. An SVG keeps its
+  text diff, and Show rendered draws it.
+- **Small screens** — the page fits a window down to 360 px, such as a phone.
+  It follows the breakpoints of Gerrit. The Gerrit-like change page stacks
+  its boxes, the series pane of the classic layout becomes a drawer, and the
+  diff opens unified below 850 px. Each button takes a finger on a touch
+  screen. The page itself never scrolls sideways. Only a block of code does.
+
+### Changed
+
+- The Send and Fix dialogs have buttons beside Enter and Esc, and each dialog
+  fits a small screen and scrolls inside itself.
+- The buttons of the top bar go into a "⋯" menu when the window is too narrow
+  for them. Send to Gerrit stays in the bar.
+
+### Fixed
+
+- The Change Info line of the classic layout wraps on a narrow window. It
+  stayed on one line and pushed the page sideways.
+
 ## [0.21.0]
 
 ### Added
