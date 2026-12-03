@@ -187,6 +187,21 @@ export interface Config {
   };
   ui: Ui;
   diff: DiffPrefs;
+  /// The agent that the server can start. No pane without a command.
+  agent: { command: string[] | null; autostart: boolean };
+}
+
+/// Where the agent process that the server started stands.
+export type ProcessState = 'absent' | 'running' | 'exited' | 'failed';
+
+/// What `GET /api/agent` answers.
+export interface AgentStatus {
+  state: ProcessState;
+  /// The exit code, once the agent exited by itself.
+  code: number | null;
+  /// Why it failed to start, or the signal that stopped it.
+  reason: string | null;
+  command: string[] | null;
 }
 
 export interface SessionBody {
@@ -323,7 +338,9 @@ export interface EventBatch {
   left: boolean;
   /// What the agent does now.
   task: AgentTask | null;
-  /// A digest of `agent`, `working`, `left` and `task`. The next wait sends
+  /// The agent process that the server started, if any.
+  process: ProcessState;
+  /// A digest of `agent`, `working`, `left`, `task` and `process`. The next wait sends
   /// it back, and answers at once if the digest changed since.
   state: string;
 }

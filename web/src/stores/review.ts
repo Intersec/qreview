@@ -22,6 +22,7 @@ import type { Place } from '@/place';
 import { threadsByFile } from '@/remarks';
 import type {
   AgentTask,
+  ProcessState,
   Anchor,
   Blame,
   ChangeComments,
@@ -1007,6 +1008,8 @@ export const useReview = defineStore('review', () => {
   const agentLeft = ref(false);
   /// What the agent does now.
   const task = ref<AgentTask | null>(null);
+  /// The agent process that the server started, if any.
+  const process = ref<ProcessState>('absent');
 
   /// The change on the screen, as every count reads it.
   const here = computed(() => written.value.find((change) => change.key === changeKey.value));
@@ -1121,6 +1124,7 @@ export const useReview = defineStore('review', () => {
         let state = start.state;
         agent.value = start.agent;
         agentLeft.value = start.left;
+        process.value = start.process;
         task.value = start.task;
         working.value = start.working;
         const held = new Catchup(
@@ -1143,6 +1147,7 @@ export const useReview = defineStore('review', () => {
           }
           agent.value = batch.agent;
           agentLeft.value = batch.left;
+          process.value = batch.process;
           task.value = batch.task;
           working.value = batch.working;
           // An agent that left answers nothing: the hourglass would lie.
@@ -1421,6 +1426,7 @@ export const useReview = defineStore('review', () => {
     listen,
     agent,
     agentLeft,
+    process,
     task,
     working,
     stopped,

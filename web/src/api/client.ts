@@ -2,6 +2,7 @@
 // load left behind, so nothing here carries it.
 
 import type {
+  AgentStatus,
   Blame,
   ChangeComments,
   ChangeSummary,
@@ -295,6 +296,14 @@ export const api = {
     call<{ deleted: number }>(`/api/changes/${encodeURIComponent(key)}/clean`, {
       method: 'POST',
     }),
+
+  /// The agent that the server starts in the pane.
+  agentStatus: () => call<AgentStatus>('/api/agent'),
+  agentStart: () => call<AgentStatus>('/api/agent/start', { method: 'POST' }),
+  agentStop: () => call<AgentStatus>('/api/agent/stop', { method: 'POST' }),
+  /// The address of the terminal stream, on the server of this page.
+  agentTty: () =>
+    `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/api/agent/tty`,
 
   deleteComment: (key: string, id: string) =>
     call<{ deleted: number }>(
