@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue';
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  onUpdated,
+  provide,
+  ref,
+  watch,
+} from 'vue';
 import { format, parse, same, type Place } from '@/place';
 import { storeToRefs } from 'pinia';
 import { questions, turnMark } from './notify';
@@ -449,6 +458,57 @@ const helping = ref(false);
 const diffView = ref<InstanceType<typeof DiffView> | null>(null);
 const side = ref(localStorage.getItem('qreview.side') !== 'hidden');
 
+/// The buttons of the top bar go into a menu once they no longer fit on
+/// its line. The width decides, not a breakpoint: the counts, the state of
+/// the agent and the chips of Gerrit change what the bar needs.
+const topBar = ref<HTMLElement | null>(null);
+const actions = ref<HTMLElement | null>(null);
+const compact = ref(false);
+const menuOpen = ref(false);
+/// How wide the bar was when its buttons stopped fitting. Wider than that,
+/// they fit again.
+let neededWidth = 0;
+
+function fitBar() {
+  const bar = topBar.value;
+  const row = actions.value;
+  if (!bar || !row) {
+    return;
+  }
+  if (!compact.value) {
+    const over = row.scrollWidth - row.clientWidth;
+    if (over > 1) {
+      neededWidth = bar.clientWidth + over;
+      compact.value = true;
+    }
+  } else if (bar.clientWidth >= neededWidth) {
+    compact.value = false;
+    menuOpen.value = false;
+    // Measure again: a count may have grown while the menu held it.
+    void nextTick(fitBar);
+  }
+}
+
+const barWatch = new ResizeObserver(fitBar);
+watch(topBar, (bar, old) => {
+  if (old) {
+    barWatch.unobserve(old);
+  }
+  if (bar) {
+    barWatch.observe(bar);
+  }
+});
+// A count or a chip that appears changes the width the bar needs.
+onUpdated(fitBar);
+
+/// A tap outside the menu closes it, as any menu does.
+function closeMenu(event: PointerEvent) {
+  const at = event.target as Element | null;
+  if (menuOpen.value && !at?.closest('.bar-tools, .menu-toggle')) {
+    menuOpen.value = false;
+  }
+}
+
 /// What the diff view is given, wherever it stands: under its row, or on
 /// the page of its file.
 const diffBinds = computed(() => ({
@@ -652,6 +712,7 @@ function onKey(event: KeyboardEvent) {
     case 'Escape':
       prefs.value = false;
       helping.value = false;
+      menuOpen.value = false;
       diffView.value?.clearPicked();
       break;
     case '/':
@@ -755,19 +816,22 @@ onMounted(() => {
   window.addEventListener('keydown', onKey);
   void review.listen();
   window.addEventListener('popstate', onPop);
+  window.addEventListener('pointerdown', closeMenu);
   watchServer = setInterval(() => void readActivity(), 1000);
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey);
   window.removeEventListener('popstate', onPop);
+  window.removeEventListener('pointerdown', closeMenu);
+  barWatch.disconnect();
   clearInterval(watchServer);
 });
 </script>
 
 <template>
   <div class="shell" :class="{ 'show-ws': config?.diff.showWhitespace ?? true }" :style="codeStyle">
-    <header class="top-bar">
+    <header ref="topBar" class="top-bar" :class="{ compact }">
       <button
         v-if="!gerritLike"
         type="button"
@@ -782,7 +846,7 @@ onBeforeUnmount(() => {
       <h1>qreview</h1>
       <p v-if="series" class="repo">{{ series.repo.remote ?? series.repo.root }}</p>
 
-      <span class="bar-actions">
+      <span ref="actions" class="bar-actions">
         <button
           v-if="activity && task?.key"
           type="button"
@@ -807,26 +871,6 @@ onBeforeUnmount(() => {
           >Agent connected</span
         >
         <button
-          type="button"
-          class="chip chip-fix"
-          :title="noFix ?? 'Ask the agent to fix this change (a)'"
-          :disabled="!agent || working || !changeKey"
-          @click="openFix('change')"
-        >
-          Fix this change<span v-if="openHere.length" class="count"> · {{ openHere.length }}</span>
-        </button>
-        <button
-          type="button"
-          class="chip chip-fix"
-          :title="noFix ?? 'Ask the agent to fix every change of the series (A)'"
-          :disabled="!agent || working"
-          @click="openFix('series')"
-        >
-          Fix the series<span v-if="openSeries.length" class="count">
-            · {{ openSeries.length }}</span
-          >
-        </button>
-        <button
           v-if="stagedHere.length > 0"
           type="button"
           class="chip chip-gerrit"
@@ -845,48 +889,105 @@ onBeforeUnmount(() => {
           Send the series<span class="count"> · {{ stagedSeries.length }}</span>
         </button>
         <button
+          v-if="compact"
           type="button"
-          class="chip"
-          title="Delete the done threads of this change"
-          :disabled="doneHere.length === 0 || cleaning !== null"
-          @click="confirmingClean = true"
+          class="chip menu-toggle"
+          aria-label="More actions"
+          title="More actions"
+          aria-controls="bar-tools"
+          :aria-expanded="menuOpen"
+          @click="menuOpen = !menuOpen"
         >
-          Clean<span v-if="doneHere.length" class="count"> · {{ doneHere.length }}</span>
+          ⋯
         </button>
-        <button
-          type="button"
-          class="chip"
-          title="This change, as Markdown"
-          :disabled="here === 0"
-          @click="copy('change')"
+        <!-- The buttons that go into the menu when the bar is too narrow.
+             Send stays out: it is the last step of a review on a phone. -->
+        <span
+          id="bar-tools"
+          class="bar-tools"
+          :class="{ 'is-menu': compact, 'is-open': menuOpen }"
+          @click="menuOpen = false"
         >
-          Copy this change<span v-if="here" class="count"> · {{ here }}</span>
-        </button>
-        <button
-          type="button"
-          class="chip"
-          title="The whole series"
-          :disabled="total === 0"
-          @click="copy('series')"
-        >
-          Copy the series<span v-if="total" class="count"> · {{ total }}</span>
-        </button>
-        <button
-          type="button"
-          class="chip"
-          aria-label="Read the repository again"
-          title="Read the repository again"
-          :disabled="busy"
-          @click="goTo(null, review.refresh())"
-        >
-          ⟳
-        </button>
-        <button type="button" class="chip" title="Keyboard shortcuts ( ? )" @click="helping = true">
-          ?
-        </button>
-        <button type="button" class="chip" title="Preferences ( , )" @click="prefs = true">
-          ⚙
-        </button>
+          <button
+            type="button"
+            class="chip chip-fix"
+            :title="noFix ?? 'Ask the agent to fix this change (a)'"
+            :disabled="!agent || working || !changeKey"
+            @click="openFix('change')"
+          >
+            Fix this change<span v-if="openHere.length" class="count">
+              · {{ openHere.length }}</span
+            >
+          </button>
+          <button
+            type="button"
+            class="chip chip-fix"
+            :title="noFix ?? 'Ask the agent to fix every change of the series (A)'"
+            :disabled="!agent || working"
+            @click="openFix('series')"
+          >
+            Fix the series<span v-if="openSeries.length" class="count">
+              · {{ openSeries.length }}</span
+            >
+          </button>
+          <button
+            type="button"
+            class="chip"
+            title="Delete the done threads of this change"
+            :disabled="doneHere.length === 0 || cleaning !== null"
+            @click="confirmingClean = true"
+          >
+            Clean<span v-if="doneHere.length" class="count"> · {{ doneHere.length }}</span>
+          </button>
+          <button
+            type="button"
+            class="chip"
+            title="This change, as Markdown"
+            :disabled="here === 0"
+            @click="copy('change')"
+          >
+            Copy this change<span v-if="here" class="count"> · {{ here }}</span>
+          </button>
+          <button
+            type="button"
+            class="chip"
+            title="The whole series"
+            :disabled="total === 0"
+            @click="copy('series')"
+          >
+            Copy the series<span v-if="total" class="count"> · {{ total }}</span>
+          </button>
+          <button
+            type="button"
+            class="chip"
+            aria-label="Read the repository again"
+            title="Read the repository again"
+            :disabled="busy"
+            @click="goTo(null, review.refresh())"
+          >
+            ⟳<span class="in-menu"> Read again</span>
+          </button>
+          <button
+            type="button"
+            class="chip"
+            title="Keyboard shortcuts ( ? )"
+            @click="helping = true"
+          >
+            ?<span class="in-menu"> Keyboard shortcuts</span>
+          </button>
+          <button type="button" class="chip" title="Preferences ( , )" @click="prefs = true">
+            ⚙<span class="in-menu"> Preferences</span>
+          </button>
+          <button
+            type="button"
+            class="quiet version"
+            :title="`qreview ${build}`"
+            aria-label="Open the trace"
+            @click="tracing = true"
+          >
+            {{ version }}
+          </button>
+        </span>
         <span v-if="copied" role="status" class="copied">copied</span>
         <button
           v-if="slowest"
@@ -900,15 +1001,6 @@ onBeforeUnmount(() => {
           · {{ (slowest.ms / 1000).toFixed(0) }}s<span v-if="waiting.length > 1">
             +{{ waiting.length - 1 }}</span
           >
-        </button>
-        <button
-          type="button"
-          class="quiet version"
-          :title="`qreview ${build}`"
-          aria-label="Open the trace"
-          @click="tracing = true"
-        >
-          {{ version }}
         </button>
         <a
           v-if="release?.newer"
