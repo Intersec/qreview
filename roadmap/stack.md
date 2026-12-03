@@ -1559,3 +1559,33 @@ A change to an HTML file, such as a report template or a page of the docs, reads
 
 - **Allow scripts in the frame.** A page of the repository is code that nobody reviewed yet, and a script in it could reach the network.
 - **Load the styles and images of the tree.** The page would need the blob route for any file type, and a relative address inside the frame does not resolve to that route.
+
+## 2026-12-03 — qreview can start the agent, in a terminal pane
+
+The reader ran the agent in one terminal and qreview in another, and went from the page to the terminal and back for each answer. A reader wants the agent beside the diff, in the same window.
+
+**Decision.** qreview can start one agent as a child process, in a pseudo-terminal, and the page shows that terminal in a pane on the right. The configuration names the command, as a plain argument list. Nothing starts without that command, and nothing starts on its own unless `agent.autostart` is true; it is false by default. The page starts and stops the agent. When qreview stops, it stops the agent too.
+
+The pane is a terminal (xterm.js), not a chat drawn by qreview. The agent then looks exactly as it does in a terminal, and any agent with a command line works, with no code for one vendor.
+
+The agent finds the server as any agent does: its `qreview wait` reads `server.json` from its working directory, which is the top of the worktree. Threads, asks and fixes work as section 5.5 of the design says.
+
+This revisits *The review is a conversation with an agent* (2026-10-03), which rejected qreview starting `claude` for three reasons:
+
+- **The tool would write the working tree through the agent.** The server still writes nothing more. The agent writes the tree, exactly as it does in a terminal that the reader opened. The rule of the server stays the same, and now says that a child process of the server is not the server.
+- **One vendor.** The command is any argument list, so any agent works.
+- **The code goes to a network service.** Only a reader who names the command, in a file of their own, sends it there, as they do when they start the agent themselves.
+
+**Only the site or the user file may name the command.** A `.qreview.json` that sets `agent` is refused, the same rule as `gerrit.auth`. A repository must not run a program on the machine of a reader who opens it. The panel of preferences shows the command and never writes it.
+
+**The routes that drive the agent are refused on the Unix sockets.** An agent in a sandbox reaches the server there, and must not start or type into an agent outside its sandbox. The terminal stream also checks the `Origin` of the page.
+
+**The agent outlives the page, not the server.** A closed page leaves the agent running, as it leaves the server running (section 1 of the design). The server keeps the last output in memory, so a page that comes back shows the screen again. When the server stops, it sends `SIGHUP` to the process group of the agent, then `SIGKILL` after 3 seconds.
+
+**Kept as it was:** an agent in a terminal of its own still works, and is still the way for an agent that must start qreview itself.
+
+Rejected:
+
+- **A chat drawn by qreview, over the Agent Client Protocol.** qreview would have to draw the permission prompts, the tool calls and the diffs of each agent. Claude speaks the protocol only through a separate adapter, which needs Node beside a tool that ships as one file. The child process sits behind a small boundary, so this can come later.
+- **Autostart by default.** An agent sends the code to a network service, so the reader must ask for it once.
+- **Several agents at once.** One agent per server is enough for one reader and one series.

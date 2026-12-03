@@ -63,6 +63,20 @@ Outside the repository, the server writes to Gerrit, and only drafts, and
 only when the reader clicks **Send** (section 5.8). A draft is visible to
 the reader alone, until the reader publishes it in Gerrit.
 
+### 1.1 The agent as a child process
+
+The server can start one agent, such as `claude`, when the configuration names its command (section 10). It never starts one on its own, unless `agent.autostart` is true. The page starts it, stops it and starts it again.
+
+The agent runs in a pseudo-terminal, in a session and a process group of its own, with the top of the worktree as its working directory. Its `qreview wait` finds the server there, as an agent in another terminal does (section 11). The server reads the output of the terminal and passes it to the page, and passes the keys and the size of the page back. It keeps the last 1 MiB of output, so a page that reloads shows the screen again.
+
+The state of the agent process is `absent`, `running`, `exited` with its exit code, or `failed` with the reason, such as a command that is not on the `PATH`. It is not the state of section 8.3: a process that runs is not an agent that listens until it runs `qreview wait`.
+
+A closed page leaves the agent running. When the server stops, it sends `SIGHUP` to the process group of the agent, and `SIGKILL` after 3 seconds. When the server dies without a stop, its end of the terminal closes, and the agent gets `SIGHUP`, as from any terminal that closes.
+
+The agent writes the working tree, as it does in a terminal that the reader opened. It is a child of the server, not the server: the rule above holds for the server alone.
+
+**The pane.** The page shows the terminal in a pane on the right of the review, in both layouts, behind a bar that the reader drags. Its header carries the state of the process and the buttons Start, Stop and Restart. Its colors come from the tokens of the theme (section 10), so every theme colors it with no new key. While the terminal holds the focus, every key goes to the agent, and the keys of the review do nothing. The reader moves the focus with the mouse: a click in the terminal gives it the focus, and a click on the review gives the focus back. The pane has no keyboard shortcut, so every key typed in the terminal reaches the agent. Without `agent.command`, the page shows no pane.
+
 ## 2. Layout
 
 ```
@@ -1031,11 +1045,7 @@ it held anything or not.
 
 ### 5.5 Threads and the agent
 
-An agent, such as a Claude Code session, works on the series in a terminal.
-It starts qreview, writes remarks, answers the ones of the reader, and
-amends the commits itself. qreview never starts the agent and never calls a
-network service for it: it reads what the agent commits, and it stores what
-the agent writes through the commands of section 11.
+An agent, such as a Claude Code session, works on the series in a terminal: one of its own, or the pane of the page that qreview starts it in (section 1.1). It writes remarks, answers the ones of the reader, and amends the commits itself. qreview never calls a network service for it: it reads what the agent commits, and it stores what the agent writes through the commands of section 11. An agent in a terminal of its own can also start qreview.
 
 **A thread is a remark and its replies.** A reply names its remark in
 `parent`, and only a remark that opens a thread is a parent: a reply to a
@@ -1680,7 +1690,11 @@ All routes are under `/api`, all answers but a blob are JSON, all errors carry
 | `POST /api/changes/:key/patchsets/fetch` | Fetch one Gerrit patch set |
 | `GET /api/export?scope=change&key=...` | The export text. `json=true` gives the JSON of section 9 instead |
 | `GET /api/config` | The four layers, folded |
-| `PUT /api/config` | Write what the panel changed, and read them back |
+| `PUT /api/config` | Write what the panel changed, and read them back. It never writes `agent` |
+| `GET /api/agent` | The agent process of section 1.1: `{ "state": "absent" \| "running" \| "exited" \| "failed", "code", "reason", "command" }`. `command` is null when the configuration names none. Refused on the Unix socket |
+| `POST /api/agent/start` | Start the agent, or start it again once it exited. `409` while it runs, `400` when the configuration names no command. Refused on the Unix socket |
+| `POST /api/agent/stop` | Stop the agent: `SIGHUP` to its process group, `SIGKILL` after 3 seconds. Refused on the Unix socket |
+| `GET /api/agent/tty` | A WebSocket on the terminal of the agent. The server sends the output as binary frames, the kept output first, and `{ "reset": true }` as a text frame when a new process starts, so the page clears its screen. The page sends keys as binary frames, and `{ "resize": { "cols", "rows" } }` as text frames. Refused on the Unix socket, and refused when `Origin` is not the address of the server |
 
 One static route sits outside `/api`: `/` serves the interface. The themes
 reach the page as a map in the configuration, not as a stylesheet.
@@ -1795,7 +1809,9 @@ for 5 seconds more. An agent that arrives or hangs up wakes the waits of
 the pages, and a page wait answers when that grace runs out, so the page
 hears of it at once and not at the end of its wait.
 
-Each answer also carries `state`, a digest of `agent`, `working`, `left` and `task`. A page wait sends back, as `state=<digest>`, the `state` of the last answer that the page got. If the digest changed since, the wait answers at once. An agent can arrive or leave between two waits of a page, when no wait is there to wake, and the next wait hears of it this way. A wait with no `state` holds as before.
+Each answer also carries `process`, the state of the agent process of section 1.1 (`absent`, `running`, `exited` or `failed`), so the pane and the top bar follow it. A start, an exit and a stop wake the waits of the pages.
+
+Each answer also carries `state`, a digest of `agent`, `working`, `left`, `task` and `process`. A page wait sends back, as `state=<digest>`, the `state` of the last answer that the page got. If the digest changed since, the wait answers at once. An agent can arrive or leave between two waits of a page, when no wait is there to wake, and the next wait hears of it this way. A wait with no `state` holds as before.
 
 `task` names what the agent does: `{ "kind": "fix", "key" }` during a fix,
 with an empty key on a fix of the series,
@@ -1809,7 +1825,7 @@ series names the series, and opens nothing.
 While `agent` is true and no task runs, the top bar of the page says that
 the agent is connected. When `agent` turns false, the page sends a browser
 notification. While `left` is true, the page says that the agent stopped
-listening, and to ask it to run `qreview wait` again. An `after`
+listening, and to ask it to run `qreview wait` again. When the agent is the child of section 1.1 and its process no longer runs, the banner offers to start it again instead. An `after`
 the server no longer holds, because it restarted or the
 event fell out of memory, answers with `"reset": true`, and the reader reads
 everything again.
@@ -2036,6 +2052,7 @@ Four layers, the later one wins:
   },
   "ui": { "diff": "unified", "theme": "system", "layout": "classic" },
   "update": { "url": "https://api.github.com/…/releases/latest", "token": null },
+  "agent": { "command": null, "autostart": false, "env": {} },
   "diff": {
     "context": 10,
     "wrap": false,
@@ -2051,6 +2068,8 @@ Four layers, the later one wins:
 `gerrit.url` is the web address of the Gerrit server, for its REST API. It is needed only when the server gives no `url` in its answers (section 6.6). It holds no password, and no key of the configuration does.
 
 `gerrit.auth.command` names the program that gives the authorization of REST (section 6.6). Only the file of the site or of the user may set `gerrit.auth`: a `.qreview.json` that sets it is refused.
+
+`agent.command` names the agent that qreview can start (section 1.1), as an argument list such as `["claude", "/qreview"]`, with no shell. `null` takes the feature away: no pane and no route that starts a process. `agent.env` adds variables to the environment that the agent inherits. `agent.autostart` starts the agent with the server; it is false by default, and `--agent` and `--no-agent` override it for one run. Only the file of the site or of the user may set `agent`: a `.qreview.json` that sets it is refused, because a repository must not run a program on the machine of the reader who opens it. The panel of preferences shows it and never writes it.
 
 Ten lines of context, not the three git gives: three is too few to judge a
 change.
@@ -2181,6 +2200,8 @@ configuration file never sees it:
 | `qreview.comments.height` | How tall the list of comments is |
 | `qreview.blame` | The blame column is on or off |
 | `qreview.drafts` | Remarks typed and not saved, by change, file and line, and replies and edits by thread |
+| `qreview.agent` | The agent pane is shown or hidden |
+| `qreview.agent.width` | How wide the agent pane is |
 
 A size dragged with the mouse would be a poor thing to write to a file that
 the command line reads, and the same file on two screens would be wrong on
@@ -2200,6 +2221,8 @@ qreview --no-open             start the server, print the URL, open nothing
 qreview --port <n>            use a fixed port
 qreview -v                    print the series and the files before the URL
 qreview --trace               print on standard error what the work costs
+qreview --agent               start the agent of agent.command with the server
+qreview --no-agent            do not start it, whatever agent.autostart says
 qreview export [--key <id>]   print the export text to stdout
 qreview export --json         the same threads as JSON, with their ids
 qreview list                  list the stored reviews of this repository

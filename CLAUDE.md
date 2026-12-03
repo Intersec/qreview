@@ -103,6 +103,11 @@ Two rules that no tool enforces:
   and `<git-dir>/qreview/`, the socket and the address for an agent in a
   container, removed at stop. No ref, no file of the tree, ever. A task that
   needs more is a stop-and-report.
+- **The agent that the server starts is not the server.** It is a child in
+  a pseudo-terminal, started only from `agent.command` of the site or user
+  file, and only by the reader or `agent.autostart`. It writes the tree as
+  it does in any terminal. The routes that drive it are refused on the Unix
+  sockets. The server stops it when the server stops.
 - **The server writes to Gerrit drafts, and nothing else.** Only when the
   reader clicks Send, never on a command of the agent. No publish, no vote,
   no submit. REST serves only what ssh cannot: the threads and the drafts. The authorization comes from `gerrit.auth.command`, which only the
