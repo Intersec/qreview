@@ -1047,6 +1047,8 @@ it held anything or not.
 
 An agent, such as a Claude Code session, works on the series in a terminal: one of its own, or the pane of the page that qreview starts it in (section 1.1). It writes remarks, answers the ones of the reader, and amends the commits itself. qreview never calls a network service for it: it reads what the agent commits, and it stores what the agent writes through the commands of section 11. An agent in a terminal of its own can also start qreview.
 
+**The agent works on the version that the page shows.** The worktree of the agent is not the series under review: with `qreview <gerrit-url>` it is another branch, and on the series of `HEAD` the reader may read a commit under the top. So the page names the change it shows, the commit of the version on the screen, and the base it is compared with, at each move of the reader (`PUT /api/view`, section 8). The server keeps the newest one, in memory, for all the pages. `qreview target` prints it, with the series and the `HEAD` of the worktree. The procedure that `qreview skill` prints tells the agent that "this commit" is that version, that it reads its files with `git show <sha>:<path>` and never from the disk, and that the findings of another skill, such as a review, are remarks to write with `qreview comment`, not code to change.
+
 **A thread is a remark and its replies.** A reply names its remark in
 `parent`, and only a remark that opens a thread is a parent: a reply to a
 reply is a reply to the thread. A reply carries no anchor and no scope of
@@ -1691,6 +1693,8 @@ All routes are under `/api`, all answers but a blob are JSON, all errors carry
 | `GET /api/export?scope=change&key=...` | The export text. `json=true` gives the JSON of section 9 instead |
 | `GET /api/config` | The four layers, folded |
 | `PUT /api/config` | Write what the panel changed, and read them back. It never writes `agent` |
+| `GET /api/view` | The version that the page shows, section 5.5, and the series: `{ "reading": { "key", "commit", "base", "patchSet", "subject" }, "series": [{ "key", "changeId", "subject", "commit" }] }`. `reading` is `null` before a page opens a change. `qreview target` prints it, with `head` added |
+| `PUT /api/view` | The page names the version it shows, at each move of the reader. The server keeps the newest one, in memory. Refused on the Unix socket |
 | `GET /api/agent` | The agent process of section 1.1: `{ "state": "absent" \| "running" \| "exited" \| "failed", "code", "reason", "command" }`. `command` is null when the configuration names none. Refused on the Unix socket |
 | `POST /api/agent/start` | Start the agent, or start it again once it exited. `409` while it runs, `400` when the configuration names no command. Refused on the Unix socket |
 | `POST /api/agent/stop` | Stop the agent: `SIGHUP` to its process group, `SIGKILL` after 3 seconds. Refused on the Unix socket |
@@ -2242,6 +2246,7 @@ qreview reply <id> --body <text> [--done] [--blocked]
 qreview wait [--agent <name>] [--after <n>] [--timeout <s>]
                               print the next requests of the reader as JSON
 qreview refresh               read the repository again, as the ⟳ button
+qreview target                print as JSON the version that the page shows, the series and HEAD
 qreview migrate --from <old> [--to <new>] [--done <id>,...] [--blocked <id>=<text>]...
                               declare a new version and move its threads
 ```
