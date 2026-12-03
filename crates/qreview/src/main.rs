@@ -242,6 +242,9 @@ async fn agent_command(cli: &cli::Cli, cwd: &std::path::Path) -> Result<Option<i
         Some(cli::Command::Refresh) => {
             agent::refresh(&agent::connect(cwd).await?).await?;
         }
+        Some(cli::Command::Target) => {
+            print(&agent::target(&agent::connect(cwd).await?, cwd).await?);
+        }
         Some(cli::Command::Migrate {
             from,
             to,

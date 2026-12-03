@@ -592,3 +592,13 @@ export interface TraceLines {
   lines: TraceLine[];
   next: number;
 }
+
+/// The version that the page shows, as the agent reads it.
+export interface View {
+  key: string;
+  /// The commit of the version on the screen.
+  commit: string;
+  /// The commit it is compared with. Null for the auto-merge of a merge.
+  base: string | null;
+  patchSet: number | null;
+}

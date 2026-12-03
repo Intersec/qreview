@@ -43,6 +43,7 @@ import type {
   PostedComment,
   Release,
   Review,
+  View,
   Series,
   Side,
   StoreEvent,
@@ -754,6 +755,37 @@ export const useReview = defineStore('review', () => {
     () => series.value?.changes.find((one) => one.key === changeKey.value)?.commit ?? '',
   );
 
+  /// The version on the screen and its base, as the agent needs them: its
+  /// worktree is not the series, so "this commit" must come from here.
+  const viewing = computed<View | null>(() => {
+    const key = changeKey.value;
+    const commit = reading.value;
+    const change = series.value?.changes.find((one) => one.key === key);
+    if (!key || !commit || !change) {
+      return null;
+    }
+    const set = patchSets.value.find((one) => one.commit === commit);
+    const by = against.value;
+    let base: string | null;
+    if (by?.startsWith('ps:')) {
+      base = patchSets.value.find((one) => `ps:${one.number}` === by)?.commit ?? null;
+    } else if (by?.startsWith('parent')) {
+      base = change.parents[Number(by.slice('parent'.length)) - 1] ?? null;
+    } else if (change.isMerge) {
+      // The auto-merge is no commit.
+      base = null;
+    } else {
+      base = set?.parent ?? change.parents[0] ?? null;
+    }
+    return { key, commit, base, patchSet: set?.number ?? null };
+  });
+
+  watch(viewing, (now, before) => {
+    if (now && JSON.stringify(now) !== JSON.stringify(before)) {
+      void api.putView(now);
+    }
+  });
+
   /// True while the reader is on a version that is not the newest.
   ///
   /// An older version is history. Reading it is the point of a second
@@ -1154,6 +1186,10 @@ export const useReview = defineStore('review', () => {
           asking.value &&= batch.agent;
           if (batch.reset) {
             await reload();
+            // A new server knows nothing of what the reader reads.
+            if (viewing.value) {
+              void api.putView(viewing.value);
+            }
             break;
           }
           await held.settle(batch.events, batch.working);
