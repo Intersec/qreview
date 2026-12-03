@@ -130,4 +130,22 @@ describe('the dialog of Fix', () => {
     expect(wrapper.emitted('close')).toHaveLength(1);
     wrapper.unmount();
   });
+
+  // A phone has no Enter to press.
+  it('sends with its button, and jumps with it when a thread waits', async () => {
+    const send = dialog({ open: [on('I1', 'a')], waiting: [] });
+    const button = (wrapper: ReturnType<typeof dialog>, name: string) =>
+      wrapper.findAll('button').find((b) => b.text() === name)!;
+
+    await button(send, 'Send').trigger('click');
+    expect(send.emitted('send')).toHaveLength(1);
+    await button(send, 'Cancel').trigger('click');
+    expect(send.emitted('close')).toHaveLength(1);
+    send.unmount();
+
+    const jump = dialog({ open: [], waiting: [on('I1', 'b')] });
+    await button(jump, 'Go to the first one').trigger('click');
+    expect(jump.emitted('jump')?.[0]?.[0]).toMatchObject({ comment: { id: 'b' } });
+    jump.unmount();
+  });
 });

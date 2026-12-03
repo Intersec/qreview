@@ -1842,7 +1842,12 @@ a.change-id:hover {
   background: var(--veil);
 }
 .panel {
-  min-width: 22rem;
+  /* A dialog fits the screen of a phone, and scrolls inside itself when
+     its content is taller. */
+  min-width: min(22rem, calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
   border: 1px solid var(--edge);
   border-radius: 4px;
   background: var(--page);
@@ -1889,6 +1894,7 @@ a.change-id:hover {
 /* The template drops the spaces between its tags, so the gap is set here. */
 .clean-keys {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 12px;
 }

@@ -99,7 +99,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true));
             </li>
           </template>
         </ul>
-        <p class="fix-keys"><kbd>Enter</kbd> goes to the first one · <kbd>Esc</kbd> closes</p>
+        <!-- Buttons as well as keys: a phone has no Enter to press. -->
+        <p class="fix-keys clean-keys">
+          <button type="button" class="action" @click="confirm">Go to the first one</button>
+          <button type="button" class="action" @click="emit('close')">Cancel</button>
+          <span class="clean-hint"
+            ><kbd>Enter</kbd> goes to the first one · <kbd>Esc</kbd> closes</span
+          >
+        </p>
       </template>
       <template v-else-if="open.length > 0">
         <h2 class="panel-title">Fix {{ what }}</h2>
@@ -117,12 +124,19 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true));
             </li>
           </template>
         </ul>
-        <p class="fix-keys"><kbd>Enter</kbd> sends · <kbd>Esc</kbd> closes</p>
+        <p class="fix-keys clean-keys">
+          <button type="button" class="action" @click="confirm">Send</button>
+          <button type="button" class="action" @click="emit('close')">Cancel</button>
+          <span class="clean-hint"><kbd>Enter</kbd> sends · <kbd>Esc</kbd> closes</span>
+        </p>
       </template>
       <template v-else>
         <h2 class="panel-title">Nothing to fix</h2>
         <p class="fix-note">{{ series ? 'The series has' : 'This change has' }} no open thread.</p>
-        <p class="fix-keys"><kbd>Esc</kbd> closes</p>
+        <p class="fix-keys clean-keys">
+          <button type="button" class="action" @click="emit('close')">Close</button>
+          <span class="clean-hint"><kbd>Esc</kbd> closes</span>
+        </p>
       </template>
     </div>
   </div>
