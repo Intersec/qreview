@@ -2,9 +2,8 @@
 import { inject, ref } from 'vue';
 import { THREADS } from '@/diff/threads';
 import BoundaryCard from './BoundaryCard.vue';
-import CommentList from './CommentList.vue';
 import FileList from './FileList.vue';
-import PaneSplit from './PaneSplit.vue';
+import PaneComments from './PaneComments.vue';
 import type { ChangeComments, ChangeSummary, Comment, FileEntry, Series } from '@/api/types';
 
 defineProps<{
@@ -46,20 +45,6 @@ const emit = defineEmits<{
 // A ref inside a `v-for` is a list, even when one element carries it. Only
 // the open change draws its files, so the list holds one at most.
 const inChange = ref<InstanceType<typeof FileList>[]>([]);
-
-/// How tall the list of comments is. Its title must stay on the screen,
-/// and so must a line or two of the series above it.
-const LIST_MIN = 28;
-const listHeight = ref(Number(localStorage.getItem('qreview.comments.height')) || 180);
-
-function taller(by: number) {
-  const room = Math.max(LIST_MIN, window.innerHeight - 200);
-  listHeight.value = Math.min(Math.max(listHeight.value - by, LIST_MIN), room);
-}
-
-function keepHeight() {
-  localStorage.setItem('qreview.comments.height', String(Math.round(listHeight.value)));
-}
 
 function short(change: ChangeSummary): string {
   return change.commit.slice(0, 8);
@@ -159,20 +144,9 @@ defineExpose({ focusFilter: () => inChange.value[0]?.focusFilter() });
       <BoundaryCard :boundary="series.boundary" :batch="batch" :busy="busy" @more="emit('more')" />
     </div>
 
-    <PaneSplit
-      v-if="written.length > 0 || gerritWaiting.length > 0"
-      direction="horizontal"
-      label="Make the list of comments taller or shorter"
-      @move="taller"
-      @done="keepHeight"
-    />
-
-    <!-- Last, and it takes the room that is left rather than pushing the
-         series out of the pane. -->
-    <CommentList
-      :height="listHeight"
+    <PaneComments
       :written="written"
-      :gerrit="gerritWaiting"
+      :gerrit-waiting="gerritWaiting"
       :gerrit-reading="gerritReading"
       :open-key="selected"
       @go="(key, remark) => emit('go', key, remark)"
