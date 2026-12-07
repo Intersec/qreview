@@ -30,12 +30,81 @@ test.describe('in the Gerrit-like layout', () => {
     await expect(head.locator('.commit-message')).toContainText('net: retry the read');
     // The change being read is the one the arrow marks in the chain.
     await expect(head.locator('.relation-chain li.is-picked')).toContainText('net: retry the read');
-    // The series pane of the classic layout is not there.
+    // The left pane starts closed, as on Gerrit.
     await expect(page.locator('.side')).toHaveCount(0);
   });
 
+  test('the file pane stands on the page of a file, and each page keeps its choice', async ({
+    page,
+  }) => {
+    const pane = page.locator('nav.side');
+    const toggle = page.getByRole('button', { name: 'The files' });
+    await page
+      .locator('.work .file-row', { hasText: 'net.blk' })
+      .getByRole('button', { name: /net\.blk/ })
+      .click();
+    // It holds the files, not the series of the classic layout.
+    await expect(pane).toContainText('Files');
+    await expect(pane).not.toContainText('Series');
+    await expect(pane.locator('.file-row.is-picked')).toContainText('net.blk');
+
+    // The change page lists the files already: no pane there.
+    await page.keyboard.press('u');
+    await expect(page.locator('.change-page')).toBeVisible();
+    await expect(pane).toHaveCount(0);
+
+    // Open on the change page, closed on the page of a file: both stick.
+    await toggle.click();
+    await expect(pane).toBeVisible();
+    await pane.locator('.file-row', { hasText: 'net.blk' }).click();
+    await expect(page.locator('.file-head-bar')).toBeVisible();
+    await toggle.click();
+    await expect(pane).toHaveCount(0);
+
+    await page.reload();
+    await expect(page.locator('.file-head-bar')).toBeVisible();
+    await expect(pane).toHaveCount(0);
+    await page.keyboard.press('u');
+    await expect(page.locator('.change-page')).toBeVisible();
+    await expect(pane).toBeVisible();
+  });
+
+  test('the file pane lists the comments, and a row opens the page of its file', async ({
+    page,
+  }) => {
+    const row = page.locator('.work .file-row', { hasText: 'net.blk' });
+    await row.click();
+    await page.locator('.inline-diff td.gutter-comment').first().click();
+    await page.getByRole('textbox').first().fill('From the pane.');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(card(page, 'From the pane.')).toBeVisible();
+    await row.click();
+    await expect(page.locator('.inline-diff')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'The files' }).click();
+    const list = page.locator('nav.side .comment-list');
+    await list.getByText('From the pane.').click();
+
+    await expect(page.locator('.file-head-bar').getByLabel('File')).toHaveValue('src/net.blk');
+    await expect(
+      page.locator('.diff-slot').getByRole('article').filter({ hasText: 'From the pane.' }),
+    ).toBeVisible();
+  });
+
+  test('/ goes to the filter of the file pane, and stays on the page', async ({ page }) => {
+    await page
+      .locator('.work .file-row', { hasText: 'net.blk' })
+      .getByRole('button', { name: /net\.blk/ })
+      .click();
+    await expect(page.locator('.file-head-bar')).toBeVisible();
+
+    await page.keyboard.press('/');
+    await expect(page.locator('nav.side .file-filter')).toBeFocused();
+    await expect(page.locator('.file-head-bar')).toBeVisible();
+  });
+
   test('no file opens by itself, and a row opens its diff under it', async ({ page }) => {
-    const row = page.locator('.file-row', { hasText: 'net.blk' });
+    const row = page.locator('.work .file-row', { hasText: 'net.blk' });
     await expect(row).toBeVisible();
     await expect(page.locator('.inline-diff')).toHaveCount(0);
 
@@ -53,7 +122,7 @@ test.describe('in the Gerrit-like layout', () => {
 
   test('the name of a file opens its page, and Up comes back', async ({ page }) => {
     await page
-      .locator('.file-row', { hasText: 'net.blk' })
+      .locator('.work .file-row', { hasText: 'net.blk' })
       .getByRole('button', { name: /net\.blk/ })
       .click();
 
@@ -86,7 +155,7 @@ test.describe('in the Gerrit-like layout', () => {
 
   test('Back leaves the page of a file for the change page', async ({ page }) => {
     await page
-      .locator('.file-row', { hasText: 'net.blk' })
+      .locator('.work .file-row', { hasText: 'net.blk' })
       .getByRole('button', { name: /net\.blk/ })
       .click();
     await expect(page.locator('.file-head-bar')).toBeVisible();
@@ -101,7 +170,7 @@ test.describe('in the Gerrit-like layout', () => {
     await expect(page.getByText('No comments yet.')).toBeVisible();
 
     await page.getByRole('tab', { name: 'Files' }).click();
-    const row = page.locator('.file-row', { hasText: 'net.blk' });
+    const row = page.locator('.work .file-row', { hasText: 'net.blk' });
     await row.click();
     await page.locator('.inline-diff td.gutter-comment').first().click();
     await page.getByRole('textbox').first().fill('Down here.');

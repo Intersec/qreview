@@ -31,6 +31,7 @@ import SidePane from './components/SidePane.vue';
 import CommentsTab from './components/gerrit-like/CommentsTab.vue';
 import CommitMessage from './components/gerrit-like/CommitMessage.vue';
 import FileHeader from './components/gerrit-like/FileHeader.vue';
+import FilePane from './components/gerrit-like/FilePane.vue';
 import FileTable from './components/gerrit-like/FileTable.vue';
 import RelationChain from './components/gerrit-like/RelationChain.vue';
 import { useReview, type Remark } from './stores/review';
@@ -348,7 +349,7 @@ async function toggleFile(path: string) {
     // The row comes to the top, so its diff is on the screen under it.
     await nextTick();
     document
-      .querySelector('.file-row.is-picked')
+      .querySelector('.work .file-row.is-picked')
       ?.scrollIntoView({ block: 'start', behavior: 'smooth' });
     return;
   }
@@ -358,6 +359,7 @@ async function toggleFile(path: string) {
 
 /// Open the page of one file, as the name of a file on Gerrit does.
 function goToFilePage(path: string) {
+  drawer.value = false;
   const at = place.value;
   return goTo(at && { ...at, file: path, view: 'file' }, review.openFilePage(path));
 }
@@ -369,7 +371,7 @@ async function goUp() {
   fileView.value = false;
   await goTo(at && { ...at, view: undefined }, Promise.resolve());
   await nextTick();
-  document.querySelector('.file-row.is-picked')?.scrollIntoView({ block: 'start' });
+  document.querySelector('.work .file-row.is-picked')?.scrollIntoView({ block: 'start' });
 }
 
 function goToVersion(ps: number | undefined, base: string | undefined) {
@@ -462,7 +464,24 @@ const copied = ref(false);
 const prefs = ref(false);
 const helping = ref(false);
 const diffView = ref<InstanceType<typeof DiffView> | null>(null);
-const side = ref(localStorage.getItem('qreview.side') !== 'hidden');
+/// Whether the left pane is open. The series pane starts open. The file
+/// pane of the Gerrit-like layout has one choice per page: the change page
+/// lists the files already, so the pane starts closed there and open on the
+/// page of a file. A toggle changes the choice of its page only.
+type PaneKey = 'qreview.side' | 'qreview.files.change' | 'qreview.files.file';
+const paneShown = ref<Record<PaneKey, boolean>>({
+  'qreview.side': localStorage.getItem('qreview.side') !== 'hidden',
+  'qreview.files.change': localStorage.getItem('qreview.files.change') === 'shown',
+  'qreview.files.file': localStorage.getItem('qreview.files.file') !== 'hidden',
+});
+const paneKey = computed<PaneKey>(() =>
+  !gerritLike.value
+    ? 'qreview.side'
+    : fileView.value
+      ? 'qreview.files.file'
+      : 'qreview.files.change',
+);
+const side = computed(() => paneShown.value[paneKey.value]);
 
 /// On a narrow window the series pane is a drawer over the diff. It opens
 /// on demand and closes once a file is picked. The choice kept for a wide
@@ -575,9 +594,9 @@ const diffOn = {
   remove: review.deleteComment,
 };
 
-/// How wide the series pane of the classic layout is. The browser keeps
-/// it, not the configuration file: it belongs to this screen, not to the
-/// tool.
+/// How wide the left pane is: the series in the classic layout, the files
+/// in the Gerrit-like one. The browser keeps it, not the configuration
+/// file: it belongs to this screen, not to the tool.
 const SIDE_MIN = 130;
 const sideWidth = ref(Number(localStorage.getItem('qreview.side.width')) || 272);
 
@@ -614,6 +633,8 @@ const unresolvedHere = computed(
     remarksHere.value.filter((c) => !c.done).length,
 );
 const fileTable = ref<InstanceType<typeof FileTable> | null>(null);
+/// The file pane of the Gerrit-like layout.
+const filePane = ref<InstanceType<typeof FilePane> | null>(null);
 
 /// The agent that the server starts, in a pane on the right. The browser
 /// keeps whether it shows and how wide it is, as for the series pane.
@@ -657,8 +678,9 @@ function toggleSide() {
     drawer.value = !drawer.value;
     return;
   }
-  side.value = !side.value;
-  localStorage.setItem('qreview.side', side.value ? 'shown' : 'hidden');
+  const key = paneKey.value;
+  paneShown.value[key] = !paneShown.value[key];
+  localStorage.setItem(key, paneShown.value[key] ? 'shown' : 'hidden');
 }
 
 async function copy(scope: 'change' | 'series') {
@@ -788,7 +810,10 @@ function onKey(event: KeyboardEvent) {
       diffView.value?.clearPicked();
       break;
     case '/':
-      if (gerritLike.value) {
+      // The file pane stays on its page; the table needs the change page.
+      if (gerritLike.value && showSide.value) {
+        void nextTick(() => filePane.value?.focusFilter());
+      } else if (gerritLike.value) {
         if (fileView.value) {
           void goUp();
         }
@@ -905,12 +930,11 @@ onBeforeUnmount(() => {
   <div class="shell" :class="{ 'show-ws': config?.diff.showWhitespace ?? true }" :style="codeStyle">
     <header ref="topBar" class="top-bar" :class="{ compact }">
       <button
-        v-if="!gerritLike"
         type="button"
         class="side-toggle"
-        aria-label="The series"
+        :aria-label="gerritLike ? 'The files' : 'The series'"
         :aria-pressed="showSide"
-        title="Show or hide the series ( u )"
+        :title="gerritLike ? 'Show or hide the files' : 'Show or hide the series ( u )'"
         @click="toggleSide"
       >
         {{ showSide ? '«' : '»' }}
@@ -1116,8 +1140,42 @@ onBeforeUnmount(() => {
     <p v-if="error && !stopped" role="alert" class="error">{{ error }}</p>
 
     <div class="stage">
-      <main v-if="series && gerritLike" class="body gerrit-like">
-        <section class="work">
+      <!-- The Gerrit-like layout: the file pane on the left, as the series
+         pane of the classic layout, and the two pages of Gerrit beside it. -->
+      <main
+        v-if="series && gerritLike"
+        class="body"
+        :class="{ 'no-side': !showSide || narrow, drawer: narrow && showSide }"
+        :style="
+          showSide && !narrow
+            ? { gridTemplateColumns: `${sideWidth}px 6px minmax(0, 1fr)` }
+            : undefined
+        "
+      >
+        <div v-if="narrow && showSide" class="scrim" aria-hidden="true" @click="drawer = false" />
+        <FilePane
+          v-if="showSide"
+          ref="filePane"
+          :files="files"
+          :file-path="filePath"
+          :selected="changeKey"
+          :loading-files="loadingFiles"
+          :in-file="inFile"
+          :posted-in-file="postedInFile"
+          :written="written"
+          :gerrit-waiting="gerritWaiting"
+          :gerrit-reading="gerritReading"
+          @open-file="goToFilePage"
+          @go="goToComment"
+        />
+        <PaneSplit
+          v-if="showSide && !narrow"
+          direction="vertical"
+          label="Make the file pane wider or narrower"
+          @move="widen"
+          @done="keepWidth"
+        />
+        <section class="work gerrit-like">
           <!-- The page of one file, as the diff page of Gerrit: the change and
              the file on top, the versions under them, then the diff. -->
           <template v-if="fileView">

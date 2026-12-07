@@ -111,7 +111,7 @@ test('a row of an image opens in the Gerrit-like layout', async ({ page }) => {
     ['b.png', ['old', 'new']],
     ['gone.png', ['old']],
   ] as const) {
-    const row = page.locator('.file-row', { hasText: name });
+    const row = page.locator('.work .file-row', { hasText: name });
     await row.click();
     const diff = page.locator('.inline-diff');
     await expect(diff.locator('.file-bar h2')).toContainText(name);

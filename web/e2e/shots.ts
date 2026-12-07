@@ -571,12 +571,12 @@ for (const scheme of ['light', 'dark'] as const) {
   });
   await fourth.goto(gerritLike.url);
   await openChange(fourth, /net: retry the read/);
-  await fourth.locator('.file-row', { hasText: 'net.blk' }).click();
+  await fourth.locator('.work .file-row', { hasText: 'net.blk' }).click();
   // Vue drops the class at the end of the unfold.
   await fourth.locator('.unfold-box:not(.unfold-enter-active)').waitFor();
   await fourth.screenshot({ path: join(OUT, `${scheme}-gerrit-like.png`) });
   await fourth
-    .locator('.file-row', { hasText: 'net.blk' })
+    .locator('.work .file-row', { hasText: 'net.blk' })
     .getByRole('button', { name: /net\.blk/ })
     .click();
   await fourth.locator('.file-head-bar').waitFor();
