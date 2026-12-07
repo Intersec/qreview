@@ -337,8 +337,6 @@ async fn serve(port: u16, state: AppState, no_open: bool, home: &agent::Home) ->
     let addr = listener.local_addr()?;
 
     let url = format!("http://{addr}/?t={token}");
-    println!("qreview is at {url}");
-    println!("Press Ctrl-C to stop.");
 
     // The way in for an agent in a sandbox. The review works without it,
     // so a socket that cannot be made is only said.
@@ -387,6 +385,11 @@ async fn serve(port: u16, state: AppState, no_open: bool, home: &agent::Home) ->
             }),
         _ => None,
     };
+
+    // Printed once the agent can find the server, since whoever reads the
+    // line may run an agent command at once.
+    println!("qreview is at {url}");
+    println!("Press Ctrl-C to stop.");
 
     if !no_open {
         open_browser(&url);
