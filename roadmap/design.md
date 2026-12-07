@@ -1420,6 +1420,12 @@ Gerrit is optional at every point. A query that fails, times out, or finds
 nothing produces a warning line in the interface and leaves the local review
 working. The default timeout is 5 seconds. `--no-gerrit` skips the query.
 
+A series is asked about in queries of 10 changes at most, 4 of them at a
+time. Each change costs the server time, its remarks most of all: on one
+server, 48 changes in one query ran past the timeout, and every change of
+the series read as never pushed. A query that times out answers no for its
+own changes only, for the rest of the run.
+
 ### 6.5 The commits of a blame
 
 A line of the blame opens its change on Gerrit when the server holds its

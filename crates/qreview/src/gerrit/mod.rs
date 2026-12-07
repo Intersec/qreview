@@ -40,11 +40,10 @@ pub async fn query(coords: &Coordinates, change_id: &str, commit: &str) -> Resul
     }
 }
 
-/// Ask Gerrit about a whole series, in one round trip.
+/// Ask Gerrit about some changes, in one round trip.
 ///
-/// The cost of a query is the round trip, not the work: a server on the
-/// other side of a company network answers in half a second whether it is
-/// asked about one change or ten. So the changes are asked for together.
+/// A round trip costs more than the work for a few changes, so they are
+/// asked for together. A long series goes through `query_series`.
 ///
 /// The answer holds only the changes the server knows. A change that was
 /// never pushed is simply absent, which is not a failure.
@@ -67,6 +66,43 @@ pub async fn query_many(coords: &Coordinates, change_ids: &[&str]) -> Result<Vec
     };
 
     Ok(answer::parse(&text))
+}
+
+/// How many changes one query of a series asks about.
+///
+/// Each change costs the server time, its remarks most of all. On one
+/// server, 48 changes in one query ran past `TIMEOUT`, and every change of
+/// the series then read as never pushed.
+const SERIES_BATCH: usize = 10;
+
+/// How many queries of one series run at once.
+const SERIES_QUERIES: usize = 4;
+
+/// The queries of a series: the changes in order, `SERIES_BATCH` at most in
+/// each.
+fn batches<'a>(change_ids: &'a [&'a str]) -> std::slice::Chunks<'a, &'a str> {
+    change_ids.chunks(SERIES_BATCH)
+}
+
+/// Ask Gerrit about a whole series, in batches that run together.
+///
+/// One answer per batch, with the changes it asked about: a batch that
+/// fails says nothing about the others.
+pub async fn query_series<'a>(
+    coords: &Coordinates,
+    change_ids: &'a [&'a str],
+) -> Vec<(&'a [&'a str], Result<Vec<Change>, Failed>)> {
+    use futures_util::stream::{self, StreamExt};
+
+    // The futures are built before the stream: a closure inside it fails
+    // the lifetime check of the routes that await this.
+    let queries: Vec<_> = batches(change_ids)
+        .map(|batch| async move { (batch, query_many(coords, batch).await) })
+        .collect();
+    stream::iter(queries)
+        .buffer_unordered(SERIES_QUERIES)
+        .collect()
+        .await
 }
 
 /// What one query asks: the changes, and the project they live in.
@@ -312,6 +348,20 @@ mod tests {
             terms,
             "(change:I1111 OR change:I2222 OR change:I3333) project:myproject"
         );
+    }
+
+    /// A long series in one query ran past the timeout, and the server then
+    /// seemed to know none of its changes.
+    #[test]
+    fn a_long_series_is_asked_in_batches() {
+        let ids: Vec<String> = (0..48).map(|n| format!("I{n:04}")).collect();
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+
+        let asked: Vec<&[&str]> = batches(&ids).collect();
+
+        assert_eq!(asked.len(), 5);
+        assert!(asked.iter().all(|batch| batch.len() <= SERIES_BATCH));
+        assert_eq!(asked.concat(), ids, "every change, once, in order");
     }
 
     #[test]
