@@ -6,9 +6,6 @@
  * as one, and the diff of the open file stands under its row. Each rule
  * holds under `.gerrit-like` only, so the classic layout never sees it.
  */
-.body.gerrit-like {
-  grid-template-columns: minmax(0, 1fr);
-}
 .gerrit-like .change-page {
   display: flex;
   flex-direction: column;

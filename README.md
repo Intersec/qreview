@@ -285,8 +285,13 @@ Set **Layout** to Gerrit-like in the preferences (`ui.layout` in
   a row opens its diff under the row, and a click on the name opens the page
   of the file. **Comments** lists every thread of the change, unresolved or
   all.
-- The page of one file has the diff alone, with Prev, Up and Next. `[` and
+- The page of one file has the diff, with Prev, Up and Next. `[` and
   `]` walk the files, and `u` goes back up to the change page.
+- The page of a file has a pane on the left with the files of the change,
+  and under them the comments to handle. A click on a file opens its page,
+  and a click on a comment opens the page of its file. The `«` button of
+  the top bar closes the pane, and `»` opens it. The change page starts
+  without the pane, and keeps its own choice.
 
 The layout follows the change and diff pages of
 [Gerrit Code Review](https://www.gerritcodereview.com/), an Apache-2.0

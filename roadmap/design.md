@@ -1794,6 +1794,20 @@ diff. `[` and `]` walk the files, and `u` goes up to the change page, where
 the file stays open under its row. The page is `view=file` in the fragment,
 so Back returns to the change page.
 
+**The file pane.** On the left of both pages, the files of the change, as
+the series pane of the classic layout lists them, and no list of changes.
+A click on a file opens its page. Under the files, the comments to handle
+in the whole series, the same list as at the foot of the series pane. A
+click on a comment opens the page of its file, on the comment.
+
+The change page lists the files already, so the pane starts closed there
+and open on the page of a file. The button at the left of the top bar
+opens or closes it, and changes the choice of the page it stands on only.
+The browser keeps the two choices apart from the one of the series pane,
+and shares the width with it. `/` goes to the filter of the pane while it
+is open. Below 50em of the window, the pane is a drawer, as the series
+pane is.
+
 The classic layout has neither page: its series pane and its one diff stay
 as they are.
 

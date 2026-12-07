@@ -1604,3 +1604,18 @@ Rejected:
 
 - **Two modes, a review mode and a development mode.** One rule covers both: on the series of `HEAD`, a commit under the top is not the files on disk either. The Fix buttons stay in both cases.
 - **The agent in a checkout of the reviewed commit, under `<git-dir>/qreview/`.** Every skill would work unchanged, but it costs a checkout of the repository for each review, and the server would write a working tree. In a series of several changes, `HEAD` would still be the top only.
+
+## 2026-12-07 — A file pane in the Gerrit-like layout
+
+Readers of the Gerrit-like layout miss the file list of the classic layout. On the change page, the file table scrolls away under an open diff. On the page of a file, only the picker of the header lists the files. The classic pane is no answer either: it mixes the series and the files.
+
+**Decision.** The Gerrit-like layout gets a pane on the left with the files of the change, and no list of changes. A click on a file opens its page. Under the files, the pane shows the comments to handle, the same list as at the foot of the series pane. A click on a comment opens the page of its file. Below 50em of the window, the pane is a drawer.
+
+**One choice per page.** The change page lists the files already, so the pane starts closed there, and open on the page of a file. The button of the top bar changes the choice of the page it stands on only, and the browser keeps it. So the pane follows the page by default, and never overrides what the reader chose. The width is the one of the series pane.
+
+Nothing in the storage format, the API routes or the export moves.
+
+Rejected:
+
+- **One choice for both pages.** The pane would hide or show itself on each move between the pages, against the last choice of the reader.
+- **A preference in `config.json`.** The fold button already gives the choice, and a key would make an older release refuse the file.
