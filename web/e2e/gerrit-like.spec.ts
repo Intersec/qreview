@@ -103,6 +103,20 @@ test.describe('in the Gerrit-like layout', () => {
     await expect(page.locator('.file-head-bar')).toBeVisible();
   });
 
+  test('the change page scrolls inside itself, and the top bar stays', async ({ page }) => {
+    // So short that the patch bar, and its hidden labels, start below it.
+    await page.setViewportSize({ width: 1280, height: 300 });
+    await page.locator('.work .file-row', { hasText: 'net.blk' }).click();
+    await expect(page.locator('.inline-diff .file-bar h2')).toContainText('net.blk');
+
+    // Only the change page scrolls. The document has nothing to scroll, so
+    // the wheel at the end of the page leaves the top bar in its place.
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollHeight - window.innerHeight,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
+
   test('no file opens by itself, and a row opens its diff under it', async ({ page }) => {
     const row = page.locator('.work .file-row', { hasText: 'net.blk' });
     await expect(row).toBeVisible();

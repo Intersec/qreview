@@ -7,6 +7,10 @@
  * holds under `.gerrit-like` only, so the classic layout never sees it.
  */
 .gerrit-like .change-page {
+  /* The containing block of what sits in it, such as the hidden labels of
+     the patch bar. Without it, they overflow the window under the page, and
+     the whole document scrolls. */
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: 1;
