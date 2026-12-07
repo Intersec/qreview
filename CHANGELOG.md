@@ -12,6 +12,29 @@ Changes that wait for a release are not written here. Each one is a file under
 
 <!-- The release script writes new versions under this line. -->
 
+## [0.23.0]
+
+### Added
+
+- **File pane in the Gerrit-like layout** — the page of a file lists the files
+  of the change and the comments to handle on the left. The `«` button of the
+  top bar closes the pane. The change page starts without it, and keeps its
+  own choice.
+
+### Fixed
+
+- An agent command that runs as soon as `qreview` prints its address finds the
+  server. Before, the command could say that no server runs, because the
+  server printed the address before it wrote the file that the command reads.
+- In the Gerrit-like layout, the wheel at the end of the change page no
+  longer scrolls the whole window, which hid the top bar and left an empty
+  band at the bottom.
+- A long series on a slow Gerrit lost its patch sets. qreview asked about
+  every change in one query, which ran past the 5-second timeout, so every
+  change read as never pushed: no change number, no For Gerrit box. qreview
+  now splits the series into queries of 10 changes and runs 4 queries at a
+  time, so it still asks about every change.
+
 ## [0.22.0]
 
 ### Added
