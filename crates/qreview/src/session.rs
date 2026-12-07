@@ -1906,8 +1906,8 @@ impl Session {
 
     /// Ask Gerrit about a set of changes at once, and keep every answer.
     ///
-    /// The round trip is the cost, not the query, so the whole series is
-    /// asked for together. Every change asked about is written into the
+    /// The series is asked for in a few batches that run together, not one
+    /// query per change. Every change asked about is written into the
     /// answers, the ones the server never heard of as `None`, so nothing
     /// below asks a second time.
     pub async fn prime_gerrit(&self, keys: &[String]) {
@@ -1935,29 +1935,35 @@ impl Session {
         }
 
         let ids: Vec<&str> = wanted.iter().map(|(id, _)| id.as_str()).collect();
-        let found = match gerrit::query_many(coords, &ids).await {
-            Ok(found) => found,
-            // The server said no. It may still answer about one change at a
-            // time, so nothing is written down and the reader who opens a
-            // change asks again for that one.
-            Err(gerrit::Failed::Refused(error)) => {
-                eprintln!("qreview: {error}");
-                return;
-            }
-            // Nothing answered. Asking once per change would only make the
-            // reader wait once per change, so the answer is no for all.
-            Err(gerrit::Failed::Unreachable(error)) => {
-                eprintln!("qreview: {error}");
-                for (id, _) in wanted {
-                    answers.insert(id, None);
+        let commits: std::collections::HashMap<&str, &str> = wanted
+            .iter()
+            .map(|(id, commit)| (id.as_str(), commit.as_str()))
+            .collect();
+        for (batch, found) in gerrit::query_series(coords, &ids).await {
+            let found = match found {
+                Ok(found) => found,
+                // The server said no. It may still answer about one change
+                // at a time, so nothing is written down and the reader who
+                // opens a change asks again for that one.
+                Err(gerrit::Failed::Refused(error)) => {
+                    eprintln!("qreview: {error}");
+                    continue;
                 }
-                return;
+                // Nothing answered. Asking once per change would only make
+                // the reader wait once per change, so the answer is no for
+                // the whole batch.
+                Err(gerrit::Failed::Unreachable(error)) => {
+                    eprintln!("qreview: {error}");
+                    for id in batch {
+                        answers.insert((*id).to_owned(), None);
+                    }
+                    continue;
+                }
+            };
+            for id in batch {
+                let answer = gerrit::pick(&found, id, commits[id]).cloned();
+                answers.insert((*id).to_owned(), answer);
             }
-        };
-
-        for (id, commit) in &wanted {
-            let answer = gerrit::pick(&found, id, commit).cloned();
-            answers.insert(id.clone(), answer);
         }
     }
 
