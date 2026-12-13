@@ -12,6 +12,14 @@ Changes that wait for a release are not written here. Each one is a file under
 
 <!-- The release script writes new versions under this line. -->
 
+## [0.23.1]
+
+### Fixed
+
+- Two qreview servers open in the same browser keep their sessions. Each
+  page used to overwrite the cookie of the other, and the other tab lost its
+  server until the next reload.
+
 ## [0.23.0]
 
 ### Added
