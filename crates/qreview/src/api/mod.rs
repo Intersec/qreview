@@ -1960,6 +1960,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_cookie_is_named_after_the_port() {
+        let repo = fixture().await;
+        let request = Request::builder()
+            .uri(format!("/api/session?t={TOKEN}"))
+            .header(header::HOST, "127.0.0.1:4000")
+            .body(Body::empty())
+            .unwrap();
+        let response = server(&repo).await.oneshot(request).await.unwrap();
+
+        let cookie = response.headers().get(header::SET_COOKIE).unwrap();
+        let cookie = cookie.to_str().unwrap();
+        assert!(
+            cookie.starts_with(&format!("{}_4000={TOKEN};", auth::COOKIE)),
+            "{cookie}"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_cookie_of_another_server_on_the_loopback_is_ignored() {
+        // A browser sends the cookies of every port of a host, so the page
+        // of each server carries the cookie of the other one too.
+        let repo = fixture().await;
+        let request = Request::builder()
+            .uri("/api/session")
+            .header(header::HOST, "127.0.0.1:4000")
+            .header(
+                header::COOKIE,
+                format!(
+                    "{c}_4001=other; {c}_4000={TOKEN}; {c}=stale",
+                    c = auth::COOKIE
+                ),
+            )
+            .body(Body::empty())
+            .unwrap();
+        let response = server(&repo).await.oneshot(request).await.unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
     async fn the_session_route_answers_with_the_series() {
         let repo = fixture().await;
         let (status, body) =

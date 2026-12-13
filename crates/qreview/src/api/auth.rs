@@ -12,7 +12,9 @@ use serde::Deserialize;
 
 use super::AppState;
 
-/// The cookie the first page load leaves behind.
+/// The cookie the first page load leaves behind. The page names it after
+/// the port: a browser scopes a cookie by host, not by port, so two servers
+/// on the loopback would overwrite each other's cookie.
 pub const COOKIE: &str = "qreview_token";
 
 #[derive(Deserialize)]
@@ -37,7 +39,7 @@ pub async fn guard(
     next: Next,
 ) -> Response {
     let from_query = query.t.as_deref() == Some(state.token.as_str());
-    let from_cookie = cookie(&request) == Some(state.token.as_str());
+    let from_cookie = has_cookie(&request, &state.token);
 
     if !from_query && !from_cookie {
         return (
@@ -47,13 +49,14 @@ pub async fn guard(
             .into_response();
     }
 
+    let name = cookie_name(&request);
     let mut response = next.run(request).await;
 
     // Hand the cookie over once, so the address bar stays clean afterwards.
     if from_query && !from_cookie {
         let value = format!(
-            "{COOKIE}={}; Path=/; SameSite=Strict; HttpOnly",
-            state.token
+            "{}={}; Path=/; SameSite=Strict; HttpOnly",
+            name, state.token
         );
         if let Ok(value) = value.parse() {
             response.headers_mut().insert(header::SET_COOKIE, value);
@@ -62,14 +65,32 @@ pub async fn guard(
     response
 }
 
-fn cookie(request: &Request) -> Option<&str> {
+/// The name of the cookie for the port the browser asked.
+fn cookie_name(request: &Request) -> String {
+    let port = request
+        .headers()
+        .get(header::HOST)
+        .and_then(|host| host.to_str().ok())
+        .and_then(|host| host.rsplit_once(':'))
+        .map(|(_, port)| port)
+        .filter(|port| !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()));
+
+    match port {
+        Some(port) => format!("{COOKIE}_{port}"),
+        None => COOKIE.to_owned(),
+    }
+}
+
+/// True when one of our cookies holds the token. The value decides, not the
+/// name: the browser also sends the cookies of the other servers on the
+/// loopback, and the agent sends the bare name.
+fn has_cookie(request: &Request, token: &str) -> bool {
     request
         .headers()
-        .get(header::COOKIE)?
-        .to_str()
-        .ok()?
-        .split(';')
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(';'))
         .filter_map(|pair| pair.trim().split_once('='))
-        .find(|(name, _)| *name == COOKIE)
-        .map(|(_, value)| value)
+        .any(|(name, value)| name.starts_with(COOKIE) && value == token)
 }
