@@ -151,7 +151,7 @@ async fn main() -> Result<()> {
     );
     let state = AppState::new(session, token.clone())
         .with_config(config.clone(), root.clone())
-        .with_themes(config::theme_dir())
+        .with_user_dir(config::user_dir())
         .with_launcher(launcher);
     if cli.starts_agent(config.agent.autostart) {
         if let Err(error) = state.launcher.start() {

@@ -209,6 +209,10 @@ or Ask. The tab title says whose turn it is too: ⏳ while the agent works,
 then a turning ◑ once it is done, until you come back to the tab, or
 until you answer when the agent asked you something.
 
+A sound plays too, one for an answer and another for the end of a fix, even
+while you look at the page. See [Sounds](#sounds) to change them or to turn
+them off.
+
 **Clean** deletes the done threads of the change, once you agree with the
 work. It lists them and asks first, then waits three seconds with an
 **Undo**. A deleted comment stays on disk: the file of its change keeps
@@ -390,6 +394,24 @@ qreview reads that file first, then your own file, then `.qreview.json`.
 The later file wins, key by key. The site file is the place for a
 `gerrit.auth.command` that the whole team uses: change it there, and every
 reader runs the new command at their next start.
+
+### Sounds
+
+To turn the sounds off, or to choose another one for each event, open the
+preferences panel behind `,`. The **Play** button plays the sound that is selected.
+The same settings in `config.json`:
+
+```json
+{ "sound": { "enabled": true, "answer": "chime", "fix": "ding.mp3" } }
+```
+
+qreview carries `chime`, `fanfare`, `bell` and `knock`. `none` plays nothing
+for that event. To use your own sound, put an audio file of 5 MiB or less in
+`~/.config/qreview/sounds/`, reload the page, and select it by its file name.
+The file ends with `mp3`, `ogg`, `opus`, `wav`, `flac` or `m4a`.
+
+A browser blocks the sound of a page until you click or press a key in it.
+If you reload the page while the agent works, click in it once.
 
 ### Color themes
 

@@ -32,6 +32,7 @@ pub mod repo;
 pub mod report;
 pub mod series;
 pub mod session;
+pub mod sound;
 pub mod status;
 pub mod store;
 pub mod theme;

@@ -1619,3 +1619,21 @@ Rejected:
 
 - **One choice for both pages.** The pane would hide or show itself on each move between the pages, against the last choice of the reader.
 - **A preference in `config.json`.** The fold button already gives the choice, and a key would make an older release refuse the file.
+
+## 2026-12-16 — A sound when the agent is done
+
+A fix takes minutes, and the reader does something else meanwhile. The notification of the browser is easy to miss for a reader who is away from the screen.
+
+**Decision.** The page plays a sound when a fix ends, and another one when the agent replies to a question of the reader. The sounds are on by default. They play whether the page has the focus or not: a reader can leave the desk with the page in front.
+
+**The settings are in the configuration file.** A new section `sound` holds the switch and the two names, and the panel of preferences writes it. The storage of the browser does not fit: each run takes a new port, so it starts empty. The section is at the top level, not under `ui`, because a save merges the fields of a section one by one.
+
+**The reader brings their own sounds** as files in `sounds/`, beside `themes/`. A repository sets none of this.
+
+**The page makes the bundled sounds**, from a few notes, with the Web Audio API. No audio file goes into the binary, and no license comes with one.
+
+Rejected:
+
+- **A sound only when the page has no focus**, the rule of the notification. It stays silent for a reader who left the desk.
+- **A sound on every write of the agent.** An agent that reviews a series would play one for each remark.
+- **A sound that the server plays.** It needs a player on each system, and the browser already has one.

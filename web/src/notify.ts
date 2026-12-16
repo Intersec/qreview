@@ -3,9 +3,11 @@
 // A fix takes minutes, and an answer comes when it comes, so the reader goes
 // to another window. The browser's own notification reaches them there, and
 // the tab title says it too: a notification goes away, a tab stays. The
-// browser asks for leave once, and its answer is the only setting.
+// browser asks for leave once, and its answer is the only setting. The sound
+// that goes with it is in sound.ts.
 
 import { computed, ref, watch } from 'vue';
+import { unlock } from './sound';
 
 /// The agent finished while the reader looked elsewhere: their turn, until
 /// the page has the focus again.
@@ -50,14 +52,16 @@ if (typeof window !== 'undefined') {
 /// Ask for leave to notify. A browser asks only from a click, so this runs
 /// on the clicks that start work for the agent.
 export function askLeave() {
+  unlock();
   if ('Notification' in window && Notification.permission === 'default') {
     void Notification.requestPermission().catch(() => {});
   }
 }
 
 /// Tell the reader, unless the page has their attention already. A tab
-/// on the screen behind another window does not.
-export function tell(title: string, body: string) {
+/// on the screen behind another window does not. `silent` when the page plays
+/// a sound of its own: the system would add a second one.
+export function tell(title: string, body: string, silent = false) {
   if (document.hasFocus()) {
     return;
   }
@@ -67,7 +71,7 @@ export function tell(title: string, body: string) {
     return;
   }
   // One tag: a second word of the agent replaces the first, not stacks.
-  const note = new Notification(title, { body, tag: 'qreview', icon: '/logo.svg' });
+  const note = new Notification(title, { body, tag: 'qreview', icon: '/logo.svg', silent });
   note.onclick = () => {
     window.focus();
     note.close();

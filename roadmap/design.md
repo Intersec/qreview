@@ -1243,6 +1243,10 @@ how many questions wait. The browser asks for leave on the first Fix or
 Ask, the clicks that start work for the agent, and its answer is the only
 setting.
 
+**A sound says that the agent is done.** One plays when a fix ends, and another when the agent replies to a question that the reader asked. Both play whether the page has the focus or not, because the reader may be away from the screen. A remark that the agent writes without a question plays nothing: an agent that reviews a series writes many. During a fix, only its end plays a sound.
+
+When several tabs show the same server, one tab plays the sound. A browser blocks the sound of a page that had no click and no key since it loaded: then the notification and the title of the tab are all that the reader gets. When the page plays a sound, its notification is silent. Section 10 holds the settings.
+
 **The tab title says whose turn it is.** It starts with ⏳ while the agent
 works on a fix or on a question asked, and with ◑◒◐◓, turning once a
 second, once the agent is done and until the page has the focus again.
@@ -1699,6 +1703,7 @@ All routes are under `/api`, all answers but a blob are JSON, all errors carry
 | `GET /api/export?scope=change&key=...` | The export text. `json=true` gives the JSON of section 9 instead |
 | `GET /api/config` | The four layers, folded |
 | `PUT /api/config` | Write what the panel changed, and read them back. It never writes `agent` |
+| `GET /api/sounds/:name` | One sound file of the user, section 10. `404` for a name that the configuration does not list in `sound.files` |
 | `GET /api/view` | The version that the page shows, section 5.5, and the series: `{ "reading": { "key", "commit", "base", "patchSet", "subject" }, "series": [{ "key", "changeId", "subject", "commit" }] }`. `reading` is `null` before a page opens a change. `qreview target` prints it, with `head` added |
 | `PUT /api/view` | The page names the version it shows, at each move of the reader. The server keeps the newest one, in memory. Refused on the Unix socket |
 | `GET /api/agent` | The agent process of section 1.1: `{ "state": "absent" \| "running" \| "exited" \| "failed", "code", "reason", "command" }`. `command` is null when the configuration names none. Refused on the Unix socket |
@@ -2077,6 +2082,7 @@ Four layers, the later one wins:
   "ui": { "diff": "unified", "theme": "system", "layout": "classic" },
   "update": { "url": "https://api.github.com/…/releases/latest", "token": null },
   "agent": { "command": null, "autostart": false, "env": {} },
+  "sound": { "enabled": true, "answer": "chime", "fix": "fanfare" },
   "diff": {
     "context": 10,
     "wrap": false,
@@ -2094,6 +2100,10 @@ Four layers, the later one wins:
 `gerrit.auth.command` names the program that gives the authorization of REST (section 6.6). Only the file of the site or of the user may set `gerrit.auth`: a `.qreview.json` that sets it is refused.
 
 `agent.command` names the agent that qreview can start (section 1.1), as an argument list such as `["claude", "/qreview"]`, with no shell. `null` takes the feature away: no pane and no route that starts a process. `agent.env` adds variables to the environment that the agent inherits. `agent.autostart` starts the agent with the server; it is false by default, and `--agent` and `--no-agent` override it for one run. Only the file of the site or of the user may set `agent`: a `.qreview.json` that sets it is refused, because a repository must not run a program on the machine of the reader who opens it. The panel of preferences shows it and never writes it.
+
+`sound` says what plays when the agent is done (section 5.7). `answer` and `fix` each name a sound: `none`, a bundled one (`chime`, `fanfare`, `bell`, `knock`), or a file in `$XDG_CONFIG_HOME/qreview/sounds/` by its whole name, such as `ding.mp3`. A sound file ends with `mp3`, `ogg`, `opus`, `wav`, `flac` or `m4a`, and is 5 MiB at most. The page makes the bundled sounds itself, from notes, so the binary holds no audio file. Only the file of the site or of the user may set `sound`: a `.qreview.json` that sets it is refused.
+
+A wrong sound never stops the tool, as a theme never does. If a name is not a sound, the terminal says so, and the page plays the default of that event. The page plays that default too when the browser cannot decode the file. The directory is listed again at each page load. `GET /api/session` and `/api/config` carry the names to choose from in `sound.bundled` and `sound.files`, which are outputs only.
 
 Ten lines of context, not the three git gives: three is too few to judge a
 change.
@@ -2180,7 +2190,7 @@ repository.
 `gerrit-like`, which follows the change page and the diff page of Gerrit
 (section 8.3). A save refuses any other value.
 
-`PUT /api/config` writes the `diff` and `ui` sections into the file of the
+`PUT /api/config` writes the `diff`, `ui` and `sound` sections into the file of the
 user, and nothing else. It never writes a theme file. The panel sends only
 the fields that the reader touched. A value that it shows may come from
 `.qreview.json`, or be a fallback, and a save must not copy it into the

@@ -32,6 +32,13 @@ function config(theme: string): Config {
       syntax: true,
       showWhitespace: true,
     },
+    sound: {
+      enabled: true,
+      answer: 'chime',
+      fix: 'fanfare',
+      bundled: ['chime', 'fanfare'],
+      files: ['ding.mp3'],
+    },
     agent: { command: null, autostart: false },
   };
 }
@@ -45,6 +52,7 @@ function themeSelect(wrapper: ReturnType<typeof mount>) {
 interface Patch {
   diff?: Record<string, unknown>;
   ui?: Record<string, string>;
+  sound?: Record<string, unknown>;
 }
 
 function saved(wrapper: ReturnType<typeof mount>): Patch {
@@ -93,6 +101,16 @@ describe('the preferences panel', () => {
     await wrapper.find('form').trigger('submit');
 
     expect(saved(wrapper).diff).toEqual({ tabWidth: 4 });
+  });
+
+  it('sends the sound that the reader picked, and the switch', async () => {
+    const wrapper = mount(PreferencesDialog, { props: { config: config('system') } });
+
+    await wrapper.find('select[name="soundFix"]').setValue('ding.mp3');
+    await control(wrapper, 'Play a sound').setValue(false);
+    await wrapper.find('form').trigger('submit');
+
+    expect(saved(wrapper)).toEqual({ sound: { enabled: false, fix: 'ding.mp3' } });
   });
 
   it('offers the themes of the user, then the bundled ones', () => {

@@ -44,10 +44,11 @@ pub struct AppState {
     busy: Arc<std::sync::Mutex<Busy>>,
     /// The writes to the store, for the party that did not make them.
     pub events: Arc<Events>,
-    /// Where the themes of the user are read again at each page load. None
-    /// reads nothing, which is what a test that sets no directory wants.
-    themes: Option<Arc<std::path::PathBuf>>,
-    /// What the terminal must say about the themes read again.
+    /// Where the themes and the sounds of the user are read again at each
+    /// page load. None reads nothing, which is what a test that sets no
+    /// directory wants.
+    user_dir: Option<Arc<std::path::PathBuf>>,
+    /// What the terminal must say about the files read again.
     pub notes: Arc<crate::status::Notes>,
     /// The agent that the page can start, in a terminal pane.
     pub launcher: Arc<crate::launch::Launcher>,
@@ -77,7 +78,7 @@ impl AppState {
                 ended: std::time::Instant::now(),
             })),
             events: Arc::new(Events::default()),
-            themes: None,
+            user_dir: None,
             notes: Arc::new(crate::status::Notes::default()),
             launcher: crate::launch::Launcher::new(None, [], std::path::PathBuf::from(".")),
             view: Arc::default(),
@@ -110,32 +111,41 @@ impl AppState {
         self
     }
 
-    /// Read the themes of the user again at each page load, from `dir`.
-    pub fn with_themes(mut self, dir: Option<std::path::PathBuf>) -> Self {
-        self.themes = dir.map(Arc::new);
+    /// Read the themes and the sounds of the user again at each page load,
+    /// from `themes/` and `sounds/` in `dir`.
+    pub fn with_user_dir(mut self, dir: Option<std::path::PathBuf>) -> Self {
+        self.user_dir = dir.map(Arc::new);
         self
     }
 
-    /// Read the theme files again, so an edited theme shows on a reload
-    /// with no restart. The rest of the configuration is read at startup.
-    async fn reload_themes(&self) {
-        let Some(dir) = self.themes.clone() else {
+    /// Read the theme files again, and list the sounds, so a new file shows
+    /// on a reload with no restart. The rest of the configuration is read at startup.
+    async fn reload_user_files(&self) {
+        let Some(dir) = self.user_dir.clone() else {
             return;
         };
         // Read the files before the lock, so no reader of the configuration
         // waits on the disk. The directory holds any number of files, so
         // the read runs off the workers that answer the other requests.
-        let read = dir.clone();
-        let Ok(loaded) = tokio::task::spawn_blocking(move || crate::theme::load_dir(&read)).await
+        let themes = dir.join("themes");
+        let read = themes.clone();
+        let Ok((loaded, sounds)) = tokio::task::spawn_blocking(move || {
+            (
+                crate::theme::load_dir(&read),
+                crate::sound::list(&dir.join("sounds")),
+            )
+        })
+        .await
         else {
-            // The themes of the last load stay: a theme never stops the tool.
+            // The files of the last load stay: they never stop the tool.
             return;
         };
         let mut config = self
             .config
             .write()
             .expect("the configuration lock is poisoned");
-        config.use_themes(&dir, loaded);
+        config.use_themes(&themes, loaded);
+        config.use_sounds(sounds);
         self.notes.offer(&config.notes);
     }
 
@@ -193,6 +203,7 @@ pub fn app(state: AppState) -> Router {
         .route("/api/update", get(update))
         .route("/api/export", get(export))
         .route("/api/config", get(config).put(save_config))
+        .route("/api/sounds/{name}", get(sound))
         .route("/api/view", get(view::get).put(view::put))
         .route("/api/agent", get(pane::status))
         .route("/api/agent/start", post(pane::start))
@@ -408,7 +419,7 @@ async fn session(State(state): State<AppState>) -> Json<SessionBody> {
     // The working tree moves while the page is open. The reload is where the
     // series catches up with it. The themes are read before the session
     // lock, which every other request waits on.
-    state.reload_themes().await;
+    state.reload_user_files().await;
     let mut session = state.session.write().await;
     session.refresh_worktree().await;
 
@@ -1236,6 +1247,27 @@ async fn save_config(
     Ok(Json(fresh))
 }
 
+/// One sound file of the user, for the page to play.
+async fn sound(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+) -> Result<Response, ApiError> {
+    let missing = || ApiError::not_found(format!("no sound is named {name}"));
+    let dir = state.user_dir.clone().ok_or_else(missing)?.join("sounds");
+    let wanted = name.clone();
+    let bytes = tokio::task::spawn_blocking(move || crate::sound::read(&dir, &wanted))
+        .await
+        .map_err(anyhow::Error::from)?
+        .ok_or_else(missing)?;
+    let mime = mime_guess::from_path(&name).first_or_octet_stream();
+
+    Ok((
+        [(axum::http::header::CONTENT_TYPE, mime.to_string())],
+        bytes,
+    )
+        .into_response())
+}
+
 /// A change that the file would refuse is the fault of the request, not of
 /// the server.
 fn saving(error: anyhow::Error) -> ApiError {
@@ -1853,9 +1885,9 @@ mod tests {
     #[tokio::test]
     async fn a_page_load_reads_the_themes_again() {
         let repo = fixture().await;
-        let themes = tempfile::tempdir().unwrap();
+        let user = tempfile::tempdir().unwrap();
         let state = AppState::new(session_of(&repo, Options::new()).await, TOKEN.to_owned())
-            .with_themes(Some(themes.path().to_owned()));
+            .with_user_dir(Some(user.path().to_owned()));
 
         let (_, before) = json(app(state.clone()), get_with_cookie("/api/session", TOKEN)).await;
         assert_eq!(
@@ -1864,7 +1896,8 @@ mod tests {
         );
 
         let midnight = ":root { color-scheme: dark; --page: #000010; }";
-        std::fs::write(themes.path().join("midnight.css"), midnight).unwrap();
+        std::fs::create_dir(user.path().join("themes")).unwrap();
+        std::fs::write(user.path().join("themes/midnight.css"), midnight).unwrap();
         let (_, after) = json(app(state), get_with_cookie("/api/session", TOKEN)).await;
 
         assert_eq!(
@@ -1874,12 +1907,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_page_reads_a_sound_of_the_user_and_nothing_beside_it() {
+        let repo = fixture().await;
+        let user = tempfile::tempdir().unwrap();
+        std::fs::create_dir(user.path().join("sounds")).unwrap();
+        std::fs::write(user.path().join("config.json"), "{}").unwrap();
+        let state = AppState::new(session_of(&repo, Options::new()).await, TOKEN.to_owned())
+            .with_user_dir(Some(user.path().to_owned()));
+        std::fs::write(user.path().join("sounds/my ding.wav"), "RIFF").unwrap();
+
+        let (_, body) = json(app(state.clone()), get_with_cookie("/api/session", TOKEN)).await;
+        assert_eq!(
+            body["config"]["sound"]["files"],
+            serde_json::json!(["my ding.wav"])
+        );
+
+        let request = get_with_cookie("/api/sounds/my%20ding.wav", TOKEN);
+        let response = app(state.clone()).oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "audio/wav");
+
+        let request = get_with_cookie("/api/sounds/..%2Fconfig.json", TOKEN);
+        let (status, _) = json(app(state), request).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
     async fn a_broken_theme_is_said_once_across_reloads() {
         let repo = fixture().await;
-        let themes = tempfile::tempdir().unwrap();
-        std::fs::write(themes.path().join("broken.css"), ":root { --page: red; }").unwrap();
+        let user = tempfile::tempdir().unwrap();
+        std::fs::create_dir(user.path().join("themes")).unwrap();
+        std::fs::write(
+            user.path().join("themes/broken.css"),
+            ":root { --page: red; }",
+        )
+        .unwrap();
         let state = AppState::new(session_of(&repo, Options::new()).await, TOKEN.to_owned())
-            .with_themes(Some(themes.path().to_owned()));
+            .with_user_dir(Some(user.path().to_owned()));
 
         for _ in 0..2 {
             json(app(state.clone()), get_with_cookie("/api/session", TOKEN)).await;
