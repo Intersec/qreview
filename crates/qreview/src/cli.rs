@@ -156,6 +156,38 @@ pub enum Command {
         blocked: Vec<String>,
     },
 
+    /// Report a remark that the user sent from the page, and that you
+    /// created as a draft on Gerrit with your own tools. Only a remark of a
+    /// `send` event is taken.
+    Sent {
+        /// The id of the remark, as the `send` event gives it.
+        id: String,
+        /// The id that Gerrit gave the draft.
+        #[arg(long, value_name = "ID", conflicts_with = "error")]
+        draft: Option<String>,
+        /// Gerrit refused the draft: why. The remark stays staged, and the
+        /// page shows the error.
+        #[arg(long, value_name = "TEXT")]
+        error: Option<String>,
+    },
+
+    /// Give qreview the comments of Gerrit that you read on a change with
+    /// your own tools, when qreview has no credentials for Gerrit. They
+    /// show as threads of Gerrit.
+    Feed {
+        /// The change, as the `key` of the export.
+        #[arg(long, value_name = "CHANGE-ID")]
+        key: String,
+        /// A JSON file of the comments: the map of `GET …/comments`, or a
+        /// list of comments that each name their `path`. `-` reads
+        /// standard input.
+        #[arg(long, value_name = "FILE")]
+        comments: String,
+        /// A JSON file of the drafts of the user, in the same shapes.
+        #[arg(long, value_name = "FILE")]
+        drafts: Option<String>,
+    },
+
     /// Print the procedure that an agent follows to review with this
     /// release.
     Skill,
@@ -237,6 +269,45 @@ mod tests {
         assert!(parse(&["qreview", "--agent"]).starts_agent(false));
         assert!(!parse(&["qreview", "--no-agent"]).starts_agent(true));
         assert!(Cli::try_parse_from(["qreview", "--agent", "--no-agent"]).is_err());
+    }
+
+    #[test]
+    fn a_sent_remark_names_its_draft_or_the_error() {
+        let parse = |args: &[&str]| Cli::try_parse_from(args).map(|cli| cli.command);
+
+        assert!(matches!(
+            parse(&["qreview", "sent", "c-1", "--draft", "d1"]),
+            Ok(Some(Command::Sent { draft: Some(d), error: None, .. })) if d == "d1"
+        ));
+        assert!(matches!(
+            parse(&["qreview", "sent", "c-1", "--error", "no such patch set"]),
+            Ok(Some(Command::Sent {
+                draft: None,
+                error: Some(_),
+                ..
+            }))
+        ));
+        assert!(matches!(
+            parse(&["qreview", "sent", "c-1"]),
+            Ok(Some(Command::Sent {
+                draft: None,
+                error: None,
+                ..
+            }))
+        ));
+        assert!(parse(&["qreview", "sent", "c-1", "--draft", "d1", "--error", "x"]).is_err());
+    }
+
+    #[test]
+    fn a_feed_names_its_change_and_its_comments() {
+        let cli =
+            Cli::try_parse_from(["qreview", "feed", "--key", "I1", "--comments", "-"]).unwrap();
+
+        assert!(matches!(
+            cli.command,
+            Some(Command::Feed { key, comments, drafts: None }) if key == "I1" && comments == "-"
+        ));
+        assert!(Cli::try_parse_from(["qreview", "feed", "--key", "I1"]).is_err());
     }
 
     #[test]

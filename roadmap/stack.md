@@ -1619,3 +1619,23 @@ Rejected:
 
 - **One choice for both pages.** The pane would hide or show itself on each move between the pages, against the last choice of the reader.
 - **A preference in `config.json`.** The fold button already gives the choice, and a key would make an older release refuse the file.
+
+## 2026-12-18 — Gerrit through the agent, without `gerrit.auth.command`
+
+Many readers run qreview next to an agent that already holds credentials for Gerrit, such as a Gerrit MCP server of the Claude Code session. Without `gerrit.auth.command`, qreview read only what an anonymous reader may, and Send sent nothing.
+
+**Decision.** Without an authorization that works, the agent does the work that needs credentials. See section 6.10 of the design.
+
+- Send hands the staged remarks to the agent that listens, with an event `send`. `qreview wait` gives the agent each draft as a `CommentInput`, built by the same code as a send over REST. The agent creates each draft with its tools, and reports it with `qreview sent`. The remark then reads `sent`, as after a send over REST.
+- `qreview feed` gives qreview the comments and the drafts that the agent read on a change. They stand in for the anonymous read.
+- Credentials that work always win: with them, nothing goes through the agent.
+
+**Only the reader sends.** The send route still refuses the Unix socket, and the server refuses a report on a remark that the reader did not hand. The procedure of the agent forbids it to publish or to vote. The draft stays the lock of section 5.8.
+
+**Nothing in the storage format moves.** The handed remarks and the fed comments live in memory. A restart forgets them: the remarks stay staged, and the agent feeds again. The format of the export does not move. A fed thread that waits for the reader is in the export, as a thread that REST reads is.
+
+Rejected:
+
+- **A new state `handed` in the store.** It would need a format bump and a migration, for a state that lasts seconds. A remark that the agent never reports stays staged, and the reader sends it again.
+- **The server calls the MCP server itself.** qreview would hold a second client and its credentials, against the rule that qreview holds no secret. The agent already holds both.
+- **The agent sends with a command of its own.** The reader would no longer decide what leaves. The event of a click keeps that decision on the page.

@@ -351,12 +351,29 @@ when you review with Gerrit. If Gerrit refuses what the command gave,
 qreview asks once more.
 
 Without the command, qreview reads the threads of Gerrit as an anonymous
-reader, and sends nothing.
+reader. It then sends through the agent, if the agent has tools for Gerrit
+of its own, such as a Gerrit MCP server:
+
+- **Send.** If an agent listens, the dialog says that the agent creates the
+  drafts. Press Enter: qreview hands each remark to the agent, as a ready
+  `CommentInput` of Gerrit. The agent creates each one as a draft with its
+  tools, and runs `qreview sent` for it. The card then shows "draft on
+  Gerrit", as after a send over REST. If no agent listens, Send says why,
+  and sends nothing.
+- **Read.** An anonymous reader misses the threads of a private change, and
+  your drafts. Ask the agent to read them: it runs `qreview feed` with the
+  comments that its tools read, and they show as threads of Gerrit.
+
+The command always wins: with credentials that Gerrit takes, qreview sends
+and reads over REST itself. The agent path also applies when Gerrit refuses
+the credentials, or when its REST API does not answer. The drafts go out
+under the account of the tools of the agent.
 
 When your Gerrit gives no web
 address for its changes, set `gerrit.url` in the configuration.
 
-qreview never votes, never publishes, and never pushes.
+qreview never votes, never publishes, and never pushes. The procedure of
+the agent forbids it the same: it creates drafts, and you publish them.
 
 ## Custom file types
 

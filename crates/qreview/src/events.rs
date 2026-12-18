@@ -39,8 +39,16 @@ pub enum Kind {
     /// The agent waits again after it wrote: its work is over, and a page
     /// that held its reloads catches up once.
     Idle,
-    /// The reader sent a remark to Gerrit as a draft.
+    /// A remark is a draft on Gerrit now: the reader sent it over REST, or
+    /// the agent reports the one that the reader handed it.
     Sent,
+    /// The reader clicked Send with no authorization for REST, and hands
+    /// the staged remarks of the change to the agent. See section 6.10.
+    Send,
+    /// The agent reports that Gerrit refused a remark the reader handed it.
+    SendFailed,
+    /// The agent gave the comments of Gerrit that it read on a change.
+    Fed,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -397,6 +405,13 @@ impl Events {
             }
         }
         self.notify.notify_waiters();
+    }
+
+    /// Every event kept, for a test.
+    #[cfg(test)]
+    pub fn since_for_test(&self) -> Vec<Event> {
+        let log = self.log.lock().expect("the event log is poisoned");
+        log.kept.iter().cloned().collect()
     }
 
     /// Answer every wait now, and every later one at once.

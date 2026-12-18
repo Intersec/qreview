@@ -89,6 +89,119 @@ pub struct Session {
     /// `git config user.email`, read once. `None` makes every change the
     /// reader's own.
     user_email: Option<String>,
+    /// The remarks that the reader handed to the agent to send, by id. In
+    /// memory: a restart hands nothing, and the remarks stay staged.
+    handed: std::sync::Mutex<std::collections::HashMap<String, Handed>>,
+    /// The comments of Gerrit that the agent read with its own credentials,
+    /// by the number of the change. A refresh keeps them: only the agent
+    /// can read them again.
+    fed: tokio::sync::Mutex<std::collections::HashMap<u64, Fed>>,
+}
+
+/// A remark that the reader handed to the agent, and what the agent said
+/// of it.
+#[derive(Clone, Debug, serde::Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Handed {
+    pub id: String,
+    pub key: String,
+    /// Why Gerrit refused the draft, as the agent reports it. `None` while
+    /// the agent works on it.
+    pub error: Option<String>,
+}
+
+/// What the agent read on Gerrit for one change.
+#[derive(Clone, Debug, Default)]
+struct Fed {
+    comments: Vec<RestComment>,
+    /// The ids of the drafts of the reader. `None` when the agent gave none.
+    drafts: Option<Vec<String>>,
+}
+
+/// Which way a Send goes this run. See section 6.10 of the design.
+#[derive(Clone, Copy, Debug, serde::Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum SendPath {
+    /// The REST API of Gerrit, with the authorization of the reader.
+    Rest,
+    /// The agent, with its own tools for Gerrit.
+    Agent,
+    /// Nothing sends.
+    None,
+}
+
+impl RestStatus {
+    /// Whether an agent may send in place of REST. Credentials that work
+    /// always win, and a run without Gerrit sends nothing.
+    pub fn agent_may_send(self) -> bool {
+        matches!(
+            self,
+            RestStatus::Anonymous | RestStatus::Refused | RestStatus::Unreachable
+        )
+    }
+
+    /// Which way a Send goes, when an agent listens or not.
+    pub fn send_path(self, agent_listens: bool) -> SendPath {
+        match self {
+            RestStatus::Ok => SendPath::Rest,
+            status if status.agent_may_send() && agent_listens => SendPath::Agent,
+            _ => SendPath::None,
+        }
+    }
+}
+
+/// The drafts that the agent creates for one change: what `PUT
+/// …/revisions/<revision>/drafts` would carry.
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Outbox {
+    pub key: String,
+    /// The number of the change on Gerrit.
+    pub change: u64,
+    pub project: String,
+    pub url: String,
+    pub drafts: Vec<Draft>,
+    /// The handed remarks that cannot become a draft.
+    pub failed: Vec<SendFailure>,
+}
+
+/// One draft to create, for the remark `id`.
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Draft {
+    pub id: String,
+    pub patch_set: usize,
+    pub revision: String,
+    /// The `CommentInput` of Gerrit. See section 6.7.
+    pub input: serde_json::Value,
+}
+
+/// Why a report of the agent on a handed remark was not taken.
+#[derive(Debug)]
+pub enum Unsent {
+    /// The reader did not hand the remark: the agent sends nothing on its
+    /// own.
+    NotHanded(String),
+    /// The store could not be written. The remark stays handed.
+    Store(anyhow::Error),
+}
+
+impl std::fmt::Display for Unsent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Unsent::NotHanded(message) => f.write_str(message),
+            Unsent::Store(error) => write!(f, "{error:#}"),
+        }
+    }
+}
+
+impl std::error::Error for Unsent {}
+
+/// The drafts of a change, built, and the remarks that cannot be one.
+struct Prepared {
+    change: gerrit::Change,
+    drafts: Vec<Draft>,
+    failed: Vec<SendFailure>,
 }
 
 /// The address of the reader, or `None` when git has none.
@@ -130,6 +243,8 @@ pub struct RestState {
 pub struct Sent {
     pub sent: Vec<String>,
     pub failed: Vec<SendFailure>,
+    /// The remarks handed to the agent, which sends them.
+    pub handed: Vec<String>,
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -275,6 +390,8 @@ impl Session {
             gerrit_drafts: tokio::sync::Mutex::new(std::collections::HashMap::new()),
             drafts_generation: std::sync::atomic::AtomicU64::new(0),
             user_email: None,
+            handed: std::sync::Mutex::new(std::collections::HashMap::new()),
+            fed: tokio::sync::Mutex::new(std::collections::HashMap::new()),
         };
         session.user_email = user_email(&session.git).await;
         session.make_keys_unique();
@@ -1467,10 +1584,24 @@ impl Session {
             .insert(change.id.clone(), Some(change));
     }
 
+    /// Hold what REST allows, with no client: a test asks no network.
+    #[cfg(test)]
+    pub async fn hold_rest(&self, status: RestStatus) {
+        *self.rest.lock().await = Some(RestState {
+            client: None,
+            status,
+            reason: Some(format!("REST is {status:?} in this test")),
+        });
+    }
+
     /// The ids of the drafts of the reader on a change. `None` without an
     /// authorization, or when REST gives nothing: then nobody knows.
     pub async fn gerrit_drafts(&self, change: &gerrit::Change) -> Option<Vec<String>> {
         use std::sync::atomic::Ordering;
+
+        if let Some(fed) = self.fed_for(change.number).await {
+            return fed.drafts;
+        }
 
         if let Some(known) = self.gerrit_drafts.lock().await.get(&change.number) {
             return known.clone();
@@ -1515,6 +1646,9 @@ impl Session {
     /// The remarks of a change over REST, with their ids and their state.
     /// `None` when REST gives nothing: the ssh answer then stands in.
     pub async fn gerrit_threads(&self, change: &gerrit::Change) -> Option<Vec<RestComment>> {
+        if let Some(fed) = self.fed_for(change.number).await {
+            return Some(fed.comments);
+        }
         if let Some(known) = self.gerrit_threads.lock().await.get(&change.number) {
             return known.clone();
         }
@@ -1542,23 +1676,11 @@ impl Session {
         found
     }
 
-    /// Send the staged remarks of a change to Gerrit, each as a draft. See
-    /// section 5.8 of the design.
+    /// Build the draft of each staged remark of a change. See section 6.7
+    /// of the design.
     ///
-    /// Each remark is one draft, so one that Gerrit refuses holds back no
-    /// other. `only` names the remarks to send; all the staged ones when it
-    /// is `None`.
-    pub async fn send_drafts(&self, key: &str, only: Option<&[String]>) -> Result<Sent> {
-        let state = self.gerrit_rest().await;
-        let client = match (state.client, state.status) {
-            (Some(client), RestStatus::Ok) => client,
-            _ => bail!(
-                "{}",
-                state
-                    .reason
-                    .unwrap_or_else(|| "Gerrit takes no draft from this run".to_owned())
-            ),
-        };
+    /// `only` names the remarks; all the staged ones when it is `None`.
+    async fn prepare_drafts(&self, key: &str, only: Option<&[String]>) -> Result<Prepared> {
         let change = self
             .gerrit_change(key)
             .await
@@ -1580,30 +1702,22 @@ impl Session {
             })
             .collect();
 
-        let mut out = Sent::default();
-        let mut sent = Vec::new();
-        let mut refused: Option<String> = None;
+        let mut drafts = Vec::new();
+        let mut failed = Vec::new();
         for comment in staged {
             let fail = |error: String| SendFailure {
                 id: comment.id.clone(),
                 error,
             };
-            if let Some(error) = &refused {
-                out.failed.push(fail(error.clone()));
-                continue;
-            }
             let number = comment.gerrit.as_ref().map_or(0, |g| g.patch_set);
             let Some(set) = change.patch_sets.iter().find(|s| s.number == number) else {
-                out.failed
-                    .push(fail(format!("patch set {number} is not on Gerrit")));
+                failed.push(fail(format!("patch set {number} is not on Gerrit")));
                 continue;
             };
-            // Every draft that left must reach `mark_sent`, or a retry
-            // sends it twice.
             let base = match self.base_of(&set.revision, &Against::Parent).await {
                 Ok(base) => base,
                 Err(error) => {
-                    out.failed.push(fail(format!("{error:#}")));
+                    failed.push(fail(format!("{error:#}")));
                     continue;
                 }
             };
@@ -1611,7 +1725,7 @@ impl Session {
                 Some(thread) => Some(self.newest_of_thread(&change, thread).await),
                 None => None,
             };
-            let mut body = gerrit::draft::input(
+            let mut input = gerrit::draft::input(
                 &self.git,
                 &comment,
                 &set.revision,
@@ -1622,19 +1736,73 @@ impl Session {
             if let Some(thread) = comments::gerrit_parent(&comment)
                 && let Some(root) = self.root_path(&change, thread).await
             {
-                gerrit::draft::at_root(&mut body, &root);
+                gerrit::draft::at_root(&mut input, &root);
             }
+            drafts.push(Draft {
+                id: comment.id.clone(),
+                patch_set: set.number,
+                revision: set.revision.clone(),
+                input,
+            });
+        }
+        Ok(Prepared {
+            change,
+            drafts,
+            failed,
+        })
+    }
+
+    /// Send the staged remarks of a change to Gerrit, each as a draft. See
+    /// section 5.8 of the design.
+    ///
+    /// Each remark is one draft, so one that Gerrit refuses holds back no
+    /// other. `only` names the remarks to send; all the staged ones when it
+    /// is `None`.
+    pub async fn send_drafts(&self, key: &str, only: Option<&[String]>) -> Result<Sent> {
+        let state = self.gerrit_rest().await;
+        let client = match (state.client, state.status) {
+            (Some(client), RestStatus::Ok) => client,
+            _ => bail!(
+                "{}",
+                state
+                    .reason
+                    .unwrap_or_else(|| "Gerrit takes no draft from this run".to_owned())
+            ),
+        };
+        let Prepared {
+            change,
+            drafts,
+            failed,
+        } = self.prepare_drafts(key, only).await?;
+
+        let mut out = Sent {
+            failed,
+            ..Sent::default()
+        };
+        let mut sent = Vec::new();
+        let mut refused: Option<String> = None;
+        for draft in drafts {
+            let fail = |error: String| SendFailure {
+                id: draft.id.clone(),
+                error,
+            };
+            if let Some(error) = &refused {
+                out.failed.push(fail(error.clone()));
+                continue;
+            }
+            // Every draft that left must reach `mark_sent`, or a retry
+            // sends it twice.
             let route = format!(
                 "changes/{}~{}/revisions/{}/drafts",
                 rest::encode(&change.project),
                 change.number,
-                set.revision
+                draft.revision
             );
 
-            match client.call("PUT", &route, Some(&body)).await {
+            match client.call("PUT", &route, Some(&draft.input)).await {
                 Ok(answer) => {
-                    sent.push((comment.id.clone(), answer["id"].as_str().map(str::to_owned)));
-                    out.sent.push(comment.id.clone());
+                    sent.push((draft.id.clone(), answer["id"].as_str().map(str::to_owned)));
+                    out.sent.push(draft.id.clone());
                 }
                 Err(failed @ (rest::Failed::Refused(_) | rest::Failed::Unreachable(_))) => {
                     self.rest_failed(&failed).await;
@@ -1647,12 +1815,157 @@ impl Session {
         }
 
         comments::mark_sent(&self.store, key, &sent)?;
-        // The drafts changed: the next read asks Gerrit again.
+        self.drafts_changed(change.number).await;
+        Ok(out)
+    }
+
+    /// The drafts of a change changed: the next read asks Gerrit again.
+    async fn drafts_changed(&self, number: u64) {
         let mut drafts = self.gerrit_drafts.lock().await;
         self.drafts_generation
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        drafts.remove(&change.number);
-        Ok(out)
+        drafts.remove(&number);
+    }
+
+    /// Hand the staged remarks of a change to the agent, which creates the
+    /// drafts with its own tools for Gerrit. See section 6.10 of the design.
+    ///
+    /// Nothing leaves here. The remarks stay staged until the agent reports
+    /// each one with `qreview sent`.
+    pub async fn hand_drafts(&self, key: &str, only: Option<&[String]>) -> Result<Sent> {
+        let Prepared { drafts, failed, .. } = self.prepare_drafts(key, only).await?;
+        let mut handed = self.handed.lock().expect("the handed remarks are poisoned");
+        for draft in &drafts {
+            // A remark handed again is pending again: the agent may have
+            // missed it.
+            handed.insert(
+                draft.id.clone(),
+                Handed {
+                    id: draft.id.clone(),
+                    key: key.to_owned(),
+                    error: None,
+                },
+            );
+        }
+        Ok(Sent {
+            sent: Vec::new(),
+            failed,
+            handed: drafts.into_iter().map(|d| d.id).collect(),
+        })
+    }
+
+    /// The remarks handed to the agent and not reported yet, or reported
+    /// with an error, oldest change first.
+    pub fn handed(&self) -> Vec<Handed> {
+        let handed = self.handed.lock().expect("the handed remarks are poisoned");
+        let mut out: Vec<Handed> = handed.values().cloned().collect();
+        out.sort_by(|a, b| a.key.cmp(&b.key).then_with(|| a.id.cmp(&b.id)));
+        out
+    }
+
+    /// The drafts that the agent has to create for a change: the remarks
+    /// the reader handed it, that it has not reported yet.
+    pub async fn outbox(&self, key: &str) -> Result<Outbox> {
+        let ids: Vec<String> = self
+            .handed()
+            .into_iter()
+            .filter(|h| h.key == key && h.error.is_none())
+            .map(|h| h.id)
+            .collect();
+        let Prepared {
+            change,
+            drafts,
+            failed,
+        } = self.prepare_drafts(key, Some(&ids)).await?;
+        Ok(Outbox {
+            key: key.to_owned(),
+            change: change.number,
+            project: change.project.clone(),
+            url: change.url.clone(),
+            drafts,
+            failed,
+        })
+    }
+
+    /// The agent reports a remark that the reader handed it: Gerrit holds
+    /// it as the draft `draft`, or refused it with `error`.
+    ///
+    /// Only a handed remark is taken: the reader sends, from the page, and
+    /// the agent only carries it.
+    pub async fn agent_sent(
+        &self,
+        key: &str,
+        id: &str,
+        draft: Option<String>,
+        error: Option<String>,
+    ) -> Result<(), Unsent> {
+        {
+            let mut handed = self.handed.lock().expect("the handed remarks are poisoned");
+            let Some(entry) = handed.get_mut(id).filter(|h| h.key == key) else {
+                return Err(Unsent::NotHanded(format!(
+                    "the reader did not send {id}: only a remark that the reader sends \
+                     from the page goes to Gerrit"
+                )));
+            };
+            if let Some(error) = error {
+                entry.error = Some(error);
+                return Ok(());
+            }
+        }
+        // Still handed if the store fails: the agent can report it again.
+        comments::mark_sent(&self.store, key, &[(id.to_owned(), draft.clone())])
+            .map_err(|error| Unsent::Store(error.context(format!("cannot mark {id} sent"))))?;
+        self.handed
+            .lock()
+            .expect("the handed remarks are poisoned")
+            .remove(id);
+        if let Some(change) = self.gerrit_change(key).await {
+            if let Some(draft) = draft
+                && let Some(fed) = self.fed.lock().await.get_mut(&change.number)
+                && let Some(drafts) = fed.drafts.as_mut()
+            {
+                // The agent read the drafts before it wrote this one.
+                drafts.push(draft);
+            }
+            self.drafts_changed(change.number).await;
+        }
+        Ok(())
+    }
+
+    /// Keep the comments of Gerrit that the agent read on a change with its
+    /// own credentials. `comments` and `drafts` take the shape of `GET
+    /// …/comments` and `GET …/drafts`, or a list of comments that each
+    /// name their `path`. Answers how many comments it kept.
+    ///
+    /// They stand in for the anonymous read until the agent feeds the change
+    /// again. Credentials that work always win.
+    pub async fn feed(
+        &self,
+        key: &str,
+        comments: &serde_json::Value,
+        drafts: Option<&serde_json::Value>,
+    ) -> Result<usize> {
+        let change = self
+            .gerrit_change(key)
+            .await
+            .context("Gerrit does not know this change")?;
+        let comments = threads::parse_any(comments);
+        let count = comments.len();
+        let drafts = drafts.map(|d| threads::parse_any(d).into_iter().map(|c| c.id).collect());
+        self.fed
+            .lock()
+            .await
+            .insert(change.number, Fed { comments, drafts });
+        self.gerrit_threads.lock().await.remove(&change.number);
+        self.drafts_changed(change.number).await;
+        Ok(count)
+    }
+
+    /// What the agent fed for a change, when REST gives less: no
+    /// authorization, or one that Gerrit refused.
+    async fn fed_for(&self, number: u64) -> Option<Fed> {
+        let fed = self.fed.lock().await.get(&number).cloned()?;
+        (self.gerrit_rest().await.status != RestStatus::Ok).then_some(fed)
     }
 
     /// The threads of Gerrit on a change, with the replies written here.
@@ -2453,6 +2766,155 @@ mod tests {
             kept.iter().all(|entry| entry.language.is_empty()),
             "the kept list must carry nothing a reader added: {kept:?}"
         );
+    }
+
+    /// A session on a change that Gerrit holds as `12321`, with REST in
+    /// the state given and no client.
+    async fn held(repo: &crate::testutil::Repo, rest: RestStatus) -> Session {
+        let store = Store::at(repo.path().join(".qreview-test").as_path());
+        let session = Session::with(
+            repo.path(),
+            &Options {
+                gerrit: false,
+                ..Options::new()
+            },
+            Languages::new(),
+            Arc::new(Highlighter::new()),
+            Some(store),
+        )
+        .await
+        .unwrap();
+        let change = gerrit::Change {
+            project: "myproject".to_owned(),
+            branch: "main".to_owned(),
+            id: "Ifeed".to_owned(),
+            number: 12321,
+            subject: "feed".to_owned(),
+            url: "https://review.example.com/c/myproject/+/12321".to_owned(),
+            status: "NEW".to_owned(),
+            topic: String::new(),
+            owner: gerrit::Person::default(),
+            patch_sets: vec![gerrit::PatchSet {
+                number: 1,
+                revision: repo.sha("HEAD").await,
+                git_ref: "refs/changes/21/12321/1".to_owned(),
+                created_on: 0,
+                kind: "REWORK".to_owned(),
+                comments: Vec::new(),
+            }],
+        };
+        session.hold_gerrit(change, Vec::new()).await;
+        session.hold_rest(rest).await;
+        session
+    }
+
+    #[tokio::test]
+    async fn the_threads_the_agent_feeds_stand_in_for_an_anonymous_read() {
+        let repo = build_repo(&[commit("feed").file("a.c", "1\n2\n").change_id("Ifeed")]).await;
+        let session = held(&repo, RestStatus::Anonymous).await;
+        let comments = serde_json::json!({
+            "a.c": [{ "id": "g1", "patch_set": 1, "line": 2, "message": "Why?",
+                      "author": { "name": "Jane" }, "unresolved": true, "updated": "1" }]
+        });
+        let drafts = serde_json::json!([{ "path": "a.c", "id": "d0", "updated": "2" }]);
+
+        let kept = session
+            .feed("Ifeed", &comments, Some(&drafts))
+            .await
+            .unwrap();
+
+        assert_eq!(kept, 1);
+        let threads = session.gerrit_threads_of("Ifeed").await.unwrap();
+        assert_eq!(threads.len(), 1);
+        assert_eq!(threads[0].id, "g1");
+        assert!(threads[0].waits, "{threads:?}");
+        let change = session.gerrit_change("Ifeed").await.unwrap();
+        assert_eq!(
+            session.gerrit_drafts(&change).await,
+            Some(vec!["d0".to_owned()])
+        );
+        assert!(session.feed("Inone", &comments, None).await.is_err());
+
+        // A draft that the agent creates joins the drafts it read.
+        session
+            .add_comment(
+                "Ifeed",
+                serde_json::from_value::<NewComment>(serde_json::json!({
+                    "scope": "line", "file": "a.c", "side": "new", "startLine": 1,
+                    "endLine": 1, "body": "Name it.", "gerrit": {}
+                }))
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+        let handed = session.hand_drafts("Ifeed", None).await.unwrap().handed;
+        assert_eq!(handed.len(), 1);
+        session
+            .agent_sent("Ifeed", &handed[0], Some("d1".to_owned()), None)
+            .await
+            .unwrap();
+        assert_eq!(
+            session.gerrit_drafts(&change).await,
+            Some(vec!["d0".to_owned(), "d1".to_owned()])
+        );
+        assert!(
+            matches!(
+                session.agent_sent("Ifeed", &handed[0], None, None).await,
+                Err(Unsent::NotHanded(_))
+            ),
+            "a remark is reported once"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_remark_the_store_cannot_mark_sent_stays_handed() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let repo = build_repo(&[commit("feed").file("a.c", "1\n").change_id("Ifeed")]).await;
+        let session = held(&repo, RestStatus::Anonymous).await;
+        session
+            .add_comment(
+                "Ifeed",
+                serde_json::from_value::<NewComment>(serde_json::json!({
+                    "scope": "line", "file": "a.c", "side": "new", "startLine": 1,
+                    "endLine": 1, "body": "Name it.", "gerrit": {}
+                }))
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+        let id = session.hand_drafts("Ifeed", None).await.unwrap().handed[0].clone();
+        let changes = repo.path().join(".qreview-test").join("changes");
+        let locked = |mode| {
+            std::fs::set_permissions(&changes, std::fs::Permissions::from_mode(mode)).unwrap()
+        };
+
+        locked(0o555);
+        let reported = session
+            .agent_sent("Ifeed", &id, Some("d1".to_owned()), None)
+            .await;
+        locked(0o755);
+
+        assert!(matches!(reported, Err(Unsent::Store(_))), "{reported:?}");
+        assert_eq!(session.handed().len(), 1, "the agent can report it again");
+        session
+            .agent_sent("Ifeed", &id, Some("d1".to_owned()), None)
+            .await
+            .unwrap();
+        assert!(session.handed().is_empty());
+    }
+
+    #[tokio::test]
+    async fn credentials_win_over_what_the_agent_feeds() {
+        let repo = build_repo(&[commit("feed").file("a.c", "1\n").change_id("Ifeed")]).await;
+        let session = held(&repo, RestStatus::Ok).await;
+        let comments = serde_json::json!([{ "path": "a.c", "id": "g1", "line": 1 }]);
+
+        session.feed("Ifeed", &comments, None).await.unwrap();
+
+        // The test holds no client: REST answers nothing, and the feed is
+        // not read in its place.
+        assert!(session.gerrit_threads_of("Ifeed").await.is_none());
     }
 
     #[tokio::test]
