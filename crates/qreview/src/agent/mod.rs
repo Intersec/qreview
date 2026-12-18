@@ -101,6 +101,15 @@ pub fn body_of(text: &str) -> Result<String> {
     Ok(out)
 }
 
+/// The JSON of a file, or of standard input when it is `-`.
+pub fn json_of(path: &str) -> Result<Value> {
+    let text = match path {
+        "-" => body_of("-")?,
+        path => std::fs::read_to_string(path).with_context(|| format!("cannot read {path}"))?,
+    };
+    serde_json::from_str(&text).with_context(|| format!("{path} holds no JSON"))
+}
+
 /// Where a remark of the agent goes.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Place {
@@ -438,10 +447,45 @@ pub async fn refresh(client: &Client) -> Result<()> {
         .map(|_| ())
 }
 
+/// Report a remark that the reader handed to the agent to send: Gerrit
+/// holds it as the draft `draft`, or refused it with `error`. See section
+/// 6.10 of the design.
+pub async fn sent(
+    client: &Client,
+    id: &str,
+    draft: Option<&str>,
+    error: Option<&str>,
+) -> Result<Value> {
+    let key = key_of(client, id).await?;
+    client
+        .post(
+            &format!("/api/changes/{}/gerrit/sent", segment(&key)),
+            &json!({ "id": id, "draft": draft, "error": error }),
+        )
+        .await?;
+    Ok(json!({ "id": id, "key": key, "state": if error.is_some() { "staged" } else { "sent" } }))
+}
+
+/// Give qreview the comments of Gerrit that the agent read on a change,
+/// with its own credentials, so they show as threads of Gerrit.
+pub async fn feed(
+    client: &Client,
+    key: &str,
+    comments: &Value,
+    drafts: Option<&Value>,
+) -> Result<Value> {
+    client
+        .post(
+            &format!("/api/changes/{}/gerrit/feed", segment(key)),
+            &json!({ "comments": comments, "drafts": drafts }),
+        )
+        .await
+}
+
 /// The kinds of event that ask something of the agent. Every other write is
 /// for the page alone: a remark being written, changed or deleted costs the
 /// agent nothing until the reader asks.
-const REQUESTS: &[&str] = &["ask", "fix"];
+const REQUESTS: &[&str] = &["ask", "fix", "send"];
 
 /// The requests among the events of a batch.
 fn requests(events: &Value) -> Vec<Value> {
@@ -520,7 +564,11 @@ pub async fn wait(
         let asked = requests(&batch["events"]);
         if !asked.is_empty() {
             let events = with_threads(&client, asked).await?;
-            return Ok((json!({ "events": events, "next": next }), true));
+            // A send whose drafts the agent reported already asks nothing.
+            let events = with_drafts(&client, events).await?;
+            if !events.is_empty() {
+                return Ok((json!({ "events": events, "next": next }), true));
+            }
         }
 
         after = next;
@@ -582,6 +630,46 @@ async fn with_threads(client: &Client, events: Vec<Value>) -> Result<Vec<Value>>
             event
         })
         .collect())
+}
+
+/// Each `send` with the drafts to create, so the agent sends without a
+/// second call. Two sends of one change carry the same drafts, so only the
+/// first one is kept.
+///
+/// A send whose drafts cannot be built carries the error instead. Failing
+/// the wait would leave `next` where it was, and each later wait would fail
+/// on the same event.
+async fn with_drafts(client: &Client, events: Vec<Value>) -> Result<Vec<Value>> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for mut event in events {
+        if event["kind"] != "send" {
+            out.push(event);
+            continue;
+        }
+        let key = event["key"].as_str().unwrap_or_default().to_owned();
+        if !seen.insert(key.clone()) {
+            continue;
+        }
+        let outbox = match client
+            .get(&format!("/api/changes/{}/gerrit/outbox", segment(&key)))
+            .await
+        {
+            Ok(outbox) => outbox,
+            Err(error) => {
+                event["error"] = json!(format!("{error:#}"));
+                out.push(event);
+                continue;
+            }
+        };
+        if outbox["drafts"].as_array().is_none_or(Vec::is_empty) {
+            // Reported already, or handed again in a later event.
+            continue;
+        }
+        event["outbox"] = outbox;
+        out.push(event);
+    }
+    Ok(out)
 }
 
 /// A thread of Gerrit as the agent reads it: the comments of Gerrit, each
@@ -752,6 +840,68 @@ mod tests {
         assert_eq!(segment("I8f3a"), "I8f3a");
         assert_eq!(segment("sha-4a91"), "sha-4a91");
         assert_eq!(segment("../x?y"), "xy");
+    }
+
+    /// A server on the loopback for a repository that Gerrit does not know,
+    /// and a client of it.
+    async fn serve(repo: &crate::testutil::Repo) -> Client {
+        let store = Store::at(repo.path().join(".qreview-test").as_path());
+        let opts = crate::series::Options {
+            gerrit: false,
+            ..crate::series::Options::new()
+        };
+        let session = crate::session::Session::with(
+            repo.path(),
+            &opts,
+            crate::lang::Languages::new(),
+            std::sync::Arc::new(crate::highlight::Highlighter::new()),
+            Some(store),
+        )
+        .await
+        .unwrap();
+        let token = "0123456789abcdef";
+        let app = crate::api::app(crate::api::AppState::new(session, token.to_owned()));
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        Client::new(Address {
+            pid: 0,
+            port,
+            token: token.to_owned(),
+            socket: None,
+        })
+    }
+
+    #[tokio::test]
+    async fn a_send_whose_drafts_cannot_be_built_carries_the_error_and_fails_no_wait() {
+        let repo = crate::testutil::build_repo(&[crate::testutil::commit("one")
+            .file("a.c", "1\n")
+            .change_id("Igone")])
+        .await;
+        let client = serve(&repo).await;
+        let events = vec![
+            json!({ "kind": "send", "key": "Igone", "id": null }),
+            json!({ "kind": "ask", "key": "Igone", "id": "c-1" }),
+        ];
+
+        // Gerrit does not know the change, so its outbox fails.
+        let out = with_drafts(&client, events).await.unwrap();
+
+        assert_eq!(out.len(), 2, "{out:?}");
+        assert_eq!(out[0]["kind"], "send");
+        assert!(out[0]["outbox"].is_null(), "{out:?}");
+        assert!(
+            out[0]["error"]
+                .as_str()
+                .is_some_and(|e| e.contains("Gerrit does not know this change")),
+            "{out:?}"
+        );
+        assert_eq!(
+            out[1]["kind"], "ask",
+            "a later request still reaches the agent"
+        );
     }
 
     #[test]

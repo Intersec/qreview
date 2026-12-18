@@ -1264,7 +1264,7 @@ A remark stays in qreview unless somebody marks it for Gerrit. A marked remark c
 | `staged` | It waits for the reader to click Send |
 | `sent` | It is a draft on Gerrit, under the account of the reader |
 
-**Who marks a remark.** The reader checks **For Gerrit** in the box, or on a remark of their own. The agent writes a staged remark with `qreview comment --gerrit` or `qreview stage` (section 11). The agent never sends: only the reader clicks Send. No command of the agent sends, and the send route refuses a request that comes on the Unix socket. This is a convention and not a lock, because the agent holds the session token. The draft is the lock: a remark sent by mistake reaches nobody until the reader publishes it in Gerrit.
+**Who marks a remark.** The reader checks **For Gerrit** in the box, or on a remark of their own. The agent writes a staged remark with `qreview comment --gerrit` or `qreview stage` (section 11). Only the reader sends, with a click on Send. The send route refuses a request that comes on the Unix socket. Without an authorization, the agent carries the drafts that the reader sent to Gerrit, and only those (section 6.10). This is a convention and not a lock, because the agent holds the session token. The draft is the lock: a remark sent by mistake reaches nobody until the reader publishes it in Gerrit.
 
 **What goes out is the last word of the thread, and nothing else.** That is the newest reply, or the body of the remark when it has no reply. The reader often asks the agent to word the remark, and the answer is the text for the colleague. The older replies stay in qreview, so the rest of the conversation with the agent never reaches the colleague. The page tags the reply that goes out. A reply to a thread of Gerrit goes out as a reply in that thread, by the rules of section 6.8.
 
@@ -1298,7 +1298,7 @@ A reply of the agent after that would become the text. So the agent writes no ot
 
 A comment is never lost: the local remark stays in the store in each case.
 
-**Send** shows only when a remark is staged, so a review that sends nothing looks as it always did. Without an authorization (section 6.6), Send says why. For Gerrit still works then: the reader stages now, and sets `gerrit.auth.command` before the send.
+**Send** shows only when a remark is staged, so a review that sends nothing looks as it always did. Without an authorization (section 6.6), an agent that listens sends in place of REST (section 6.10). With no such agent either, Send says why. For Gerrit still works then: the reader stages now, and sets `gerrit.auth.command` or starts the agent before the send.
 
 ### 5.9 A change of a colleague
 
@@ -1496,7 +1496,7 @@ The organization supplies the command, and names it in the configuration of the 
 
 **The account.** With an authorization, the server asks `GET /a/accounts/self` once, for the email and the user name of the reader. They tell the comments of the reader on Gerrit apart (section 6.8).
 
-**Without the command**, qreview asks the routes that read without `/a/`, as an anonymous reader. A server that lets anonymous readers see the project answers them, so the threads of section 6.8 need nothing to configure. Only a draft needs the authorization.
+**Without the command**, qreview asks the routes that read without `/a/`, as an anonymous reader. A server that lets anonymous readers see the project answers them, so the threads of section 6.8 need nothing to configure. A draft needs the authorization, or an agent with tools for Gerrit of its own (section 6.10).
 
 **Failure.** Gerrit stays optional (section 6.4). REST turns off for the run when the command fails, when the server refuses its value twice, when `curl` is missing, or when a call times out after 5 seconds. The page then says why. The reading over ssh of section 6.3 stays, and Send is disabled. For Gerrit still works (section 5.8). A refresh runs the command again.
 
@@ -1568,6 +1568,40 @@ The path of the author of a change:
 4. The reader pushes the new patch set, then clicks Send.
 
 Gerrit wants the push before the replies, so the reviewer reads a reply with the code it speaks of. When the change has a local version newer than its newest patch set, the dialog of Send says to push first. It still sends if the reader confirms.
+
+### 6.10 Gerrit through the agent
+
+The agent often holds credentials for Gerrit that qreview does not hold, such as a Gerrit MCP server of the Claude Code session. Without `gerrit.auth.command`, qreview uses the agent for the two things that need credentials: the drafts, and the threads that an anonymous reader does not see.
+
+**Credentials win.** The path follows the REST status of section 6.6:
+
+| REST status | Agent listens | Send goes |
+|---|---|---|
+| `ok` | either | over REST, as in section 6.7 |
+| `anonymous`, `refused`, `unreachable` | yes | to the agent |
+| `anonymous`, `refused`, `unreachable` | no | nowhere: Send says why |
+| `off` | either | nowhere |
+
+`GET /api/gerrit/status` says `fallback` when the agent may send, `send` for the path now, and `handed`. The page computes the path again from `fallback` and from whether an agent listens, and the dialog of Send names it.
+
+**Sending.** The reader clicks Send, on the page, as always. The send route does not call Gerrit. It builds the `CommentInput` of each staged remark (section 6.7), keeps the ids of the remarks as handed, in memory, and pushes an event `send` for the change. The answer lists the remarks in `handed`. `qreview wait` returns on a `send` as on a request, with `outbox`: the number and the project of the change, and for each remark its `id`, `patchSet`, `revision` and `input`. If the server cannot build the drafts, for example when Gerrit no longer answers for the change, the event carries `error` and no `outbox`, and the wait still moves on. The agent creates each draft with its own tools, then reports it:
+
+```sh
+qreview sent <id> --draft <id of the draft>   # a draft on Gerrit now
+qreview sent <id> --error "<why>"             # Gerrit refused it
+```
+
+A report of a draft writes `state: "sent"`, `id` and `sentAt`, as a send over REST does, and an event `sent`. A refusal keeps the remark staged, and the dialog of Send names the error. The server refuses a report on a remark that the reader did not hand: the agent carries what the reader sent, and sends nothing on its own. If the store cannot be written, the remark stays handed, and the agent can report it again. A remark handed again is pending again, for an agent that missed the first event. The handed ids live in memory: a restart of the server forgets them, and the remarks stay staged.
+
+**The agent never publishes and never votes.** Its procedure says so. As in section 5.8, the draft is the lock: only the reader publishes, on Gerrit. The draft goes out under the account of the tools of the agent.
+
+**Reading.** An anonymous reader misses the threads of a private change and the drafts of the reader. The agent reads them with its tools, and gives them to qreview:
+
+```sh
+qreview feed --key <key> --comments <file> [--drafts <file>]
+```
+
+A file holds the map of `GET …/comments`, path to comments, or a list of comments that each name their `path`. The server keeps them in memory, by the number of the change, and they stand in for the read of section 6.8 while REST has no authorization that works. A refresh keeps them, because only the agent can read them again. A draft that the agent reports with its id joins the drafts it fed, so the remark does not read as deleted on Gerrit. A fed thread that waits for the reader is in the export, as a thread that REST reads is. An event `fed` tells the page to read the threads again.
 
 ### 6.9 Opening a change from its address
 
@@ -1664,7 +1698,7 @@ All routes are under `/api`, all answers but a blob are JSON, all errors carry
 | `GET /api/session` | The repository, the first batch of the series, the tool version and the commit it was built from |
 | `GET /api/activity` | What the server waits on now: `{ "waiting": [{ "what", "ms" }] }`, the slow calls in flight, oldest first. It takes no lock of the session. See section 11 |
 | `GET /api/trace?after=<n>` | The lines of the trace after line `n`: `{ "lines": [{ "n", "at", "ms", "what" }], "next" }`. The server keeps the last 2000. See section 11 |
-| `GET /api/gerrit/status` | What the REST API allows this run: `{ "rest": "ok" \| "anonymous" \| "refused" \| "unreachable" \| "off", "reason", "base" }`. A route of its own, so the session answers without running `gerrit.auth.command`. See section 6.6 |
+| `GET /api/gerrit/status` | What the REST API allows this run: `{ "rest": "ok" \| "anonymous" \| "refused" \| "unreachable" \| "off", "reason", "base", "fallback", "send": "rest" \| "agent" \| "none", "handed": [{ "id", "key", "error" }] }`. A route of its own, so the session answers without running `gerrit.auth.command`. See section 6.6 |
 | `POST /api/session/refresh` | Resolve the series again, and answer with what git holds now |
 | `POST /api/series/extend` | Load the next batch. Body: `{ "count": 5, "parent": 1 }` |
 | `POST /api/series/fix` | Ask the agent to fix every change of the series. See section 5.7 |
@@ -1687,8 +1721,11 @@ All routes are under `/api`, all answers but a blob are JSON, all errors carry
 | `POST /api/changes/:key/comments/:id/ask` | Ask the agent to answer the thread of a comment. See section 5.5 |
 | `PATCH /api/changes/:key/comments/:id` | Change the body, or check or clear `done` on a thread. `"gerrit": { "resolve": … }` stages the remark, and `"gerrit": null` takes it back. A sent remark refuses both |
 | `GET /api/gerrit/threads` | The threads of Gerrit on each change of the series that REST answers for: `[{ key, url, pushed, drafts, threads: [{ id, patchSet, commit, file, side, line, unresolved, done, comments, replies }] }]`. `pushed` says that Gerrit holds the version the change carries now. `drafts` holds the ids of the drafts of the reader, null without an authorization. `comments` are those of Gerrit, `replies` those written here, and `done` says that one of them resolves the thread. See sections 5.8 and 6.8 |
-| `POST /api/changes/:key/gerrit/send` | Send the staged remarks of the change as drafts. Body: `{ "ids": [id] }`, every staged remark when it is absent. Answers `{ "sent": [id], "failed": [{ "id", "error" }] }`. Refused on the Unix socket. See sections 5.8 and 6.7 |
+| `POST /api/changes/:key/gerrit/send` | Send the staged remarks of the change as drafts. Body: `{ "ids": [id] }`, every staged remark when it is absent. Answers `{ "sent": [id], "failed": [{ "id", "error" }], "handed": [id] }`. Without an authorization, the remarks go to the agent that listens, in `handed`. Refused on the Unix socket. See sections 5.8, 6.7 and 6.10 |
 | `POST /api/series/gerrit/send` | The same for every change of the series |
+| `GET /api/changes/:key/gerrit/outbox` | The drafts that the agent creates for the change: `{ "key", "change", "project", "url", "drafts": [{ "id", "patchSet", "revision", "input" }], "failed" }`. See section 6.10 |
+| `POST /api/changes/:key/gerrit/sent` | The agent reports a handed remark. Body: `{ "id", "draft"?, "error"? }`. 409 for a remark that the reader did not hand. See section 6.10 |
+| `POST /api/changes/:key/gerrit/feed` | The comments of Gerrit that the agent read. Body: `{ "comments", "drafts"? }`. Answers `{ "key", "comments": <count> }`. See section 6.10 |
 | `DELETE /api/changes/:key/comments/:id` | Delete a comment and its replies |
 | `GET /api/events?after=<n>` | Wait for the next writes to the store, and answer with them. The wait is held 30 seconds at most, and `wait=<ms>` holds it less: `qreview wait --timeout` passes the time it has left. With `who=agent`, `agent=<name>` names the agent for its next comments (section 5.5). See section 8.3 |
 | `POST /api/migrate` | Link a new version to its previous one and move its threads. Body: `{ "from", "to", "done": [ids], "blocked": [{ "id", "body" }] }`. See section 5.6 |
@@ -1860,7 +1897,8 @@ type Task = { kind: 'fix' | 'answer'; key: string; id: string | null };
 type Event = {
   seq: number;
   kind: 'comment' | 'reply' | 'edited' | 'done' | 'deleted' | 'refresh' | 'ask'
-      | 'migrated' | 'fix' | 'clean' | 'idle' | 'sent';
+      | 'migrated' | 'fix' | 'clean' | 'idle' | 'sent'
+      | 'send' | 'sendFailed' | 'fed';
   author: 'reader' | 'agent';
   key: string;             // the change, empty on a refresh, an idle,
                            //   and a fix of the series
@@ -2269,6 +2307,10 @@ qreview refresh               read the repository again, as the ⟳ button
 qreview target                print as JSON the version that the page shows, the series and HEAD
 qreview migrate --from <old> [--to <new>] [--done <id>,...] [--blocked <id>=<text>]...
                               declare a new version and move its threads
+qreview sent <id> [--draft <id>] [--error <text>]
+                              report a remark of a send event, section 6.10
+qreview feed --key <id> --comments <file> [--drafts <file>]
+                              give the comments of Gerrit that the agent read, section 6.10
 ```
 
 `<place>` is `<file>`, `<file>:<side>:<line>` or `<file>:<side>:<from>-<to>`,
@@ -2278,11 +2320,12 @@ read from the right. `--key` names the change; without it, the change is
 the newest one of the series that touches the file. A body of `-` is read
 from standard input, so a long answer needs no quoting.
 
-`--gerrit` stages the remark for Gerrit (section 5.8). On the change of a colleague, `comment` stages without the flag, and falls back to a plain remark where Gerrit does not hold the version (section 5.9). `stage` writes a staged remark at the place of the thread `<id>`, for the text that the reader asked the agent to word. The thread must sit on the newest version of its change: on an older one, its place may not exist any more, and `stage` refuses and names `comment --gerrit`. When `<id>` is `gerrit:<id>`, a thread of Gerrit, it writes a staged reply in that thread, and `--resolve` resolves it (section 6.8). `reply` takes a `gerrit:<id>` too, for a reply that stays in qreview. No command sends: the reader does, in the page.
+`--gerrit` stages the remark for Gerrit (section 5.8). On the change of a colleague, `comment` stages without the flag, and falls back to a plain remark where Gerrit does not hold the version (section 5.9). `stage` writes a staged remark at the place of the thread `<id>`, for the text that the reader asked the agent to word. The thread must sit on the newest version of its change: on an older one, its place may not exist any more, and `stage` refuses and names `comment --gerrit`. When `<id>` is `gerrit:<id>`, a thread of Gerrit, it writes a staged reply in that thread, and `--resolve` resolves it (section 6.8). `reply` takes a `gerrit:<id>` too, for a reply that stays in qreview. No command sends on its own: the reader does, in the page. `sent` reports a remark that the reader handed to the agent (section 6.10).
 
 `comment`, `reply` and `stage` print the comment they wrote, its `id` included.
 `wait` prints `{ "events": [...], "next": <n> }`. It returns on a request
-only: an `ask` event, never a remark being written, changed or deleted.
+only: an `ask`, a `fix` or a `send` event, never a remark being written,
+changed or deleted. A `send` carries `outbox`, the drafts to create.
 Each request carries `thread`, the remark and its replies in order, empty
 when the thread was deleted since. `next` is the `--after` of the next
 wait, so no request made between two waits is missed. Without `--after`, it waits

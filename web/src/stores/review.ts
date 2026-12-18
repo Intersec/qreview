@@ -1192,6 +1192,16 @@ export const useReview = defineStore('review', () => {
             }
             break;
           }
+          // What the agent did on Gerrit changes the threads and the state
+          // of Send: read them before the change, which they mark.
+          if (batch.events.some(touchesGerrit)) {
+            await readGerritThreads();
+            await readGerritStatus();
+            const key = changeKey.value;
+            if (key) {
+              await loadPosted(key, patchSet.value, against.value);
+            }
+          }
           await held.settle(batch.events, batch.working);
         }
       } catch (error) {
@@ -1202,6 +1212,16 @@ export const useReview = defineStore('review', () => {
         await new Promise((resolve) => setTimeout(resolve, 5000));
       }
     }
+  }
+
+  /// An event after which the threads of Gerrit and the state of Send are
+  /// read again: the agent reported a draft, or fed what it read.
+  function touchesGerrit(event: StoreEvent): boolean {
+    return (
+      event.kind === 'sendFailed' ||
+      event.kind === 'fed' ||
+      (event.kind === 'sent' && event.author === 'agent')
+    );
   }
 
   /// Ask once more, a second later, before the page says the server is gone.
