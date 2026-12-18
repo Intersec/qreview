@@ -23,7 +23,8 @@ export interface Actions {
   /// Read the counts of the other changes again.
   readWritten(): Promise<void>;
   /// The page shows what the agent did: a fix it ended, or an answer.
-  told(what: 'fix' | 'answer'): void;
+  /// `awaited` is false on a remark that the reader did not ask for.
+  told(what: 'fix' | 'answer', awaited: boolean): void;
 }
 
 export class Catchup {
@@ -32,14 +33,19 @@ export class Catchup {
   private change = false;
   private elsewhere = false;
   private since: number;
+  /// The questions of the reader with no answer yet.
+  private asked: number;
 
-  /// `working`: a fix runs when the page starts listening.
+  /// `working`: a fix runs when the page starts listening. `answering`: the
+  /// agent answers a question then.
   constructor(
     private readonly act: Actions,
     private working = false,
+    answering = false,
     private readonly now: () => number = Date.now,
   ) {
     this.since = now();
+    this.asked = answering ? 1 : 0;
   }
 
   /// Take the events of one answer, and show them unless the agent works.
@@ -51,14 +57,21 @@ export class Catchup {
       !working &&
       events.some((e) => e.author === 'agent' && (e.kind === 'reply' || e.kind === 'comment'));
 
+    this.asked += events.filter((e) => e.kind === 'ask').length;
+    // An agent that reviews on its own writes many remarks: they are no
+    // answer, and must not ring one by one.
+    const replies = events.filter((e) => e.author === 'agent' && e.kind === 'reply').length;
+    const awaited = replies > 0 && this.asked > 0;
+    this.asked = Math.max(0, this.asked - replies);
+
     this.note(events);
     if (!working || this.now() - this.since > CATCH_UP_EVERY) {
       await this.apply();
     }
     if (ended) {
-      this.act.told('fix');
+      this.act.told('fix', true);
     } else if (answered) {
-      this.act.told('answer');
+      this.act.told('answer', awaited);
     }
   }
 

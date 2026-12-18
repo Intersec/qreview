@@ -20,6 +20,11 @@
   "ui": {
     "diff": "unified"
   },
+  "sound": {
+    "enabled": true,
+    "answer": "chime",
+    "fix": "fanfare"
+  },
   "update": {
     "url": "https://api.github.com/repos/Intersec/qreview/releases/latest",
     "token": null

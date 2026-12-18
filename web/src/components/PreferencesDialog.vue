@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, watch } from 'vue';
+import { preview } from '@/sound';
 import type { Config } from '@/api/types';
 
 const props = defineProps<{ config: Config }>();
@@ -17,6 +18,9 @@ const draft = reactive({
   view: props.config.ui.diff,
   theme: props.config.ui.theme,
   layout: props.config.ui.layout,
+  soundEnabled: props.config.sound.enabled,
+  soundAnswer: props.config.sound.answer,
+  soundFix: props.config.sound.fix,
 });
 
 /// The fields that the reader touched. Only those are sent: a value shown
@@ -40,10 +44,19 @@ watch(
       view: fresh.ui.diff,
       theme: fresh.ui.theme,
       layout: fresh.ui.layout,
+      soundEnabled: fresh.sound.enabled,
+      soundAnswer: fresh.sound.answer,
+      soundFix: fresh.sound.fix,
     });
     touched.clear();
   },
 );
+
+/// The two moments that play a sound.
+const SOUNDS = [
+  { what: 'answer', name: 'soundAnswer', label: 'Sound of an answer' },
+  { what: 'fix', name: 'soundFix', label: 'Sound of a finished fix' },
+] as const;
 
 const CONTEXTS = [3, 10, 25, 50];
 
@@ -86,10 +99,18 @@ function save() {
   if (touched.has('layout')) {
     ui.layout = draft.layout;
   }
+  const sound: Record<string, unknown> = {};
+  if (touched.has('soundEnabled')) {
+    sound.enabled = draft.soundEnabled;
+  }
+  for (const { what, name } of SOUNDS.filter((s) => touched.has(s.name))) {
+    sound[what] = draft[name];
+  }
   // An empty section stays out, so the file of the user gets no empty block.
   emit('save', {
     ...(Object.keys(diff).length ? { diff } : {}),
     ...(Object.keys(ui).length ? { ui } : {}),
+    ...(Object.keys(sound).length ? { sound } : {}),
   });
 }
 </script>
@@ -194,6 +215,41 @@ function save() {
         />
       </label>
 
+      <label class="row">
+        <span>Play a sound when the agent is done</span>
+        <input v-model="draft.soundEnabled" name="soundEnabled" type="checkbox" />
+      </label>
+
+      <div v-for="{ what, name, label } in SOUNDS" :key="what" class="row">
+        <span>{{ label }}</span>
+        <button
+          type="button"
+          class="action"
+          :aria-label="`Play: ${label}`"
+          :disabled="draft[name] === 'none'"
+          @click="preview(draft[name], what)"
+        >
+          Play
+        </button>
+        <select
+          v-model="draft[name]"
+          :name="name"
+          :aria-label="label"
+          :disabled="!draft.soundEnabled"
+          class="picker"
+        >
+          <option value="none">none</option>
+          <optgroup v-if="config.sound.files.length" label="Your sounds">
+            <option v-for="file in config.sound.files" :key="file" :value="file">{{ file }}</option>
+          </optgroup>
+          <optgroup label="Bundled sounds">
+            <option v-for="tune in config.sound.bundled" :key="tune" :value="tune">
+              {{ tune }}
+            </option>
+          </optgroup>
+        </select>
+      </div>
+
       <p class="panel-note">
         Agent:
         <code v-if="config.agent?.command">{{ config.agent.command.join(' ') }}</code>
@@ -206,6 +262,10 @@ function save() {
         Kept in <code>~/.config/qreview/config.json</code>, so the next run starts this way. Your
         themes are the <code>.css</code> files in <code>~/.config/qreview/themes/</code>. A file
         there replaces the bundled theme of the same name.
+      </p>
+
+      <p class="panel-note">
+        Your sounds are the audio files in <code>~/.config/qreview/sounds/</code>.
       </p>
 
       <div class="panel-foot">

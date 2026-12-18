@@ -151,6 +151,16 @@ export interface Ui {
   layout: string;
 }
 
+/// What plays when the agent is done. `answer` and `fix` hold `none`, a
+/// bundled sound, or the name of a file of the user.
+export interface Sound {
+  enabled: boolean;
+  answer: string;
+  fix: string;
+  bundled: string[];
+  files: string[];
+}
+
 /// A theme file of the user, as the server read and checked it.
 export interface Theme {
   /// The built-in palette it starts from.
@@ -185,6 +195,7 @@ export interface Config {
     batchSize: number;
     integrationBranch: string | null;
   };
+  sound: Sound;
   ui: Ui;
   diff: DiffPrefs;
   /// The agent that the server can start. No pane without a command.

@@ -17,7 +17,7 @@ function page(now = () => 0) {
     readWritten: vi.fn(async () => {}),
     told: vi.fn(),
   };
-  return { act, held: new Catchup(act, false, now) };
+  return { act, held: new Catchup(act, false, false, now) };
 }
 
 describe('the catch-up of a page', () => {
@@ -87,7 +87,7 @@ describe('the catch-up of a page', () => {
     await held.settle([], false);
 
     expect(act.told).toHaveBeenCalledTimes(1);
-    expect(act.told).toHaveBeenCalledWith('fix');
+    expect(act.told).toHaveBeenCalledWith('fix', true);
   });
 
   it('tells an answer outside a fix, and not a write of the reader', async () => {
@@ -97,7 +97,29 @@ describe('the catch-up of a page', () => {
     expect(act.told).not.toHaveBeenCalled();
     await held.settle([event('reply')], false);
 
-    expect(act.told).toHaveBeenCalledWith('answer');
+    expect(act.told).toHaveBeenCalledWith('answer', false);
+  });
+
+  it('knows an answer that the reader asked for from a remark of the agent', async () => {
+    const { act, held } = page();
+    const ask = event('ask', { author: 'reader' });
+
+    await held.settle([ask, ask], false);
+    await held.settle([event('comment')], false);
+    await held.settle([event('reply')], false);
+    await held.settle([event('reply')], false);
+    await held.settle([event('reply')], false);
+
+    expect(act.told.mock.calls.map(([, awaited]) => awaited)).toEqual([false, true, true, false]);
+  });
+
+  it('awaits the answer that a page opened meanwhile did not see asked', async () => {
+    const { act } = page();
+    const held = new Catchup(act, false, true);
+
+    await held.settle([event('reply')], false);
+
+    expect(act.told).toHaveBeenCalledWith('answer', true);
   });
 
   it('reads the counts again for another change', async () => {

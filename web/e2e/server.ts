@@ -38,6 +38,8 @@ export async function start(
     config?: object;
     /// Theme files of the user, by name, without `.css`.
     themes?: Record<string, string>;
+    /// Sound files of the user, by whole name.
+    sounds?: Record<string, Uint8Array>;
     /// The `.qreview.json` of the repository. Git ignores it, so the
     /// series stays the same.
     repoConfig?: object;
@@ -78,6 +80,13 @@ export async function start(
     mkdirSync(dir, { recursive: true });
     for (const [name, css] of Object.entries(options.themes)) {
       writeFileSync(join(dir, `${name}.css`), css);
+    }
+  }
+  if (options.sounds) {
+    const dir = join(fixture.config, 'qreview', 'sounds');
+    mkdirSync(dir, { recursive: true });
+    for (const [name, bytes] of Object.entries(options.sounds)) {
+      writeFileSync(join(dir, name), bytes);
     }
   }
   if (options.repoConfig) {

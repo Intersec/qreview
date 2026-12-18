@@ -9,6 +9,7 @@ import { Catchup } from '@/diff/catchup';
 import { COMMIT_MSG, readable } from '@/diff/paths';
 import { moveDrafts } from '@/diff/drafts';
 import { askLeave, tell } from '@/notify';
+import { ring } from '@/sound';
 import {
   GERRIT_PARENT,
   awaitsAgent,
@@ -1169,6 +1170,7 @@ export const useReview = defineStore('review', () => {
             told,
           },
           start.working,
+          start.task?.kind === 'answer',
         );
         for (;;) {
           const batch = await api.events(after, state);
@@ -1215,20 +1217,22 @@ export const useReview = defineStore('review', () => {
     }
   }
 
-  /// Tell a reader who looks elsewhere what the agent did.
   /// The reader asked the agent about a thread, and no answer came yet.
   const asking = ref(false);
 
-  function told(what: 'fix' | 'answer') {
+  /// Tell the reader what the agent did: a sound when they wait for it, and a
+  /// notification when they look elsewhere.
+  async function told(what: 'fix' | 'answer', awaited: boolean) {
     asking.value = false;
     const waiting = blockedThreads.value.length;
     const questions = waiting
       ? `${waiting} ${waiting === 1 ? 'question waits' : 'questions wait'} for you.`
       : '';
+    const rang = awaited && (await ring(what, config.value?.sound));
     if (what === 'fix') {
-      tell('The fix is done', questions || 'Its work is on the page.');
+      tell('The fix is done', questions || 'Its work is on the page.', rang);
     } else {
-      tell('The agent answered', questions || 'Its reply is on the thread.');
+      tell('The agent answered', questions || 'Its reply is on the thread.', rang);
     }
   }
 

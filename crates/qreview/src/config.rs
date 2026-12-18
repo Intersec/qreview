@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
+use crate::sound;
 use crate::theme::{self, Theme};
 
 /// The configuration, after the four layers are folded together.
@@ -24,8 +25,9 @@ pub struct Config {
     pub diff: Diff,
     pub update: Update,
     pub agent: Agent,
-    /// What the terminal must say about the themes: a file left out, a
-    /// `ui.theme` that names no theme. A theme never stops the tool.
+    pub sound: Sound,
+    /// What the terminal must say about the themes and the sounds: a file
+    /// left out, a setting that names none. Neither ever stops the tool.
     #[serde(skip)]
     pub notes: Vec<String>,
 }
@@ -105,6 +107,40 @@ pub struct Ui {
     pub layout: String,
 }
 
+/// What the page plays when the agent is done.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Sound {
+    pub enabled: bool,
+    /// The agent answered a question. `none`, a bundled sound, or a file of
+    /// the user: the one the tool really uses, after the fallback.
+    pub answer: String,
+    /// The agent ended a fix, named the same way.
+    pub fix: String,
+    /// The sounds to choose from. Outputs only, as `ui.themes` is.
+    pub bundled: Vec<String>,
+    pub files: Vec<String>,
+    /// What the files ask for, before the fallback.
+    #[serde(skip)]
+    pub wanted: SoundLayer,
+}
+
+const ANSWER_SOUND: &str = "chime";
+const FIX_SOUND: &str = "fanfare";
+
+impl Default for Sound {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            answer: ANSWER_SOUND.to_owned(),
+            fix: FIX_SOUND.to_owned(),
+            bundled: sound::BUNDLED.map(str::to_owned).to_vec(),
+            files: Vec::new(),
+            wanted: SoundLayer::default(),
+        }
+    }
+}
+
 /// The `ui.theme` that one file asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choice {
@@ -172,6 +208,7 @@ impl Default for Config {
                 token: None,
             },
             agent: Agent::default(),
+            sound: Sound::default(),
             notes: Vec::new(),
         }
     }
@@ -196,6 +233,8 @@ pub struct Layer {
     pub update: Option<UpdateLayer>,
     #[serde(default)]
     pub agent: Option<AgentLayer>,
+    #[serde(default)]
+    pub sound: Option<SoundLayer>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -204,6 +243,14 @@ pub struct AgentLayer {
     pub command: Option<Vec<String>>,
     pub autostart: Option<bool>,
     pub env: Option<BTreeMap<String, String>>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SoundLayer {
+    pub enabled: Option<bool>,
+    pub answer: Option<String>,
+    pub fix: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -321,6 +368,13 @@ impl Config {
             // Key by key, as the languages: a user adds to the site.
             self.agent.env.extend(agent.env.unwrap_or_default());
         }
+        if let Some(sound) = layer.sound {
+            // The names are picked by use_sounds, once the files are listed.
+            self.sound.enabled = sound.enabled.unwrap_or(self.sound.enabled);
+            let wanted = &mut self.sound.wanted;
+            wanted.answer = sound.answer.or(wanted.answer.take());
+            wanted.fix = sound.fix.or(wanted.fix.take());
+        }
     }
 }
 
@@ -347,6 +401,7 @@ fn load_with(
 ) -> Result<Config> {
     let mut config = Config::default();
     let themes = user.as_deref().and_then(theme_dir_of);
+    let sounds = user.as_deref().and_then(sound_dir_of);
     let repo = repo_root.join(".qreview.json");
 
     if let Some(site) = &site
@@ -377,6 +432,14 @@ fn load_with(
                     path.display()
                 );
             }
+            // Nor what the machine of the reader plays aloud.
+            if path == repo && layer.sound.is_some() {
+                bail!(
+                    "{} sets sound, which only the configuration of the user or of the \
+                     site may set. Remove it from that file",
+                    path.display()
+                );
+            }
             if let Some(value) = layer.ui.as_ref().and_then(|ui| ui.theme.clone()) {
                 config.ui.choices.push(Choice {
                     file: path.clone(),
@@ -400,6 +463,7 @@ fn load_with(
         config.ui.themes = theme::with_bundled(BTreeMap::new());
         config.resolve_theme(None);
     }
+    config.use_sounds(sounds.as_deref().map(sound::list).unwrap_or_default());
     Ok(config)
 }
 
@@ -418,6 +482,32 @@ impl Config {
             self.notes.push(theme::HINT.to_owned());
         }
         self.resolve_theme(Some(dir));
+    }
+
+    /// Take the sound files of the user, and pick the sounds to play. This
+    /// adds to the notes that `use_themes` starts, so it runs after it.
+    pub fn use_sounds(&mut self, found: sound::Found) {
+        self.notes.extend(found.problems);
+        self.sound.files = found.files;
+
+        let pick = |key: &str, wanted: &Option<String>, default: &str, notes: &mut Vec<String>| {
+            let Some(name) = wanted else {
+                return default.to_owned();
+            };
+            if plays(name, &self.sound.files) {
+                return name.clone();
+            }
+            notes.push(format!(
+                "sound.{key} {} The page plays `{default}`.",
+                unplayable(name, &self.sound.files)
+            ));
+            default.to_owned()
+        };
+        let wanted = &self.sound.wanted;
+        let answer = pick("answer", &wanted.answer, ANSWER_SOUND, &mut self.notes);
+        let fix = pick("fix", &wanted.fix, FIX_SOUND, &mut self.notes);
+        self.sound.answer = answer;
+        self.sound.fix = fix;
     }
 
     /// The last file whose `ui.theme` is a built-in or a loaded theme wins.
@@ -440,6 +530,21 @@ impl Config {
             ));
         }
     }
+}
+
+fn plays(name: &str, files: &[String]) -> bool {
+    name == sound::NONE || sound::BUNDLED.contains(&name) || files.iter().any(|f| f == name)
+}
+
+/// Why `name` is not a sound, with the ones that are.
+fn unplayable(name: &str, files: &[String]) -> String {
+    let mut known = vec![sound::NONE];
+    known.extend(sound::BUNDLED);
+    known.extend(files.iter().map(String::as_str));
+    format!(
+        "names `{name}`, which is not a sound. Choose one of: {}.",
+        known.join(", ")
+    )
 }
 
 /// What `theme::load_dir` read: the themes, and the files left out.
@@ -524,7 +629,7 @@ fn update_at(
         Err(_) => serde_json::json!({}),
     };
 
-    for section in ["diff", "ui"] {
+    for section in ["diff", "ui", "sound"] {
         let Some(fields) = patch.get(section).and_then(|s| s.as_object()) else {
             continue;
         };
@@ -574,6 +679,18 @@ fn update_at(
         }
     }
 
+    let sounds = sound_dir_of(path).map(|dir| sound::list(&dir));
+    for key in ["answer", "fix"] {
+        let files = sounds.as_ref().map_or(&[][..], |found| &found.files);
+        if let Some(wanted) = patch
+            .pointer(&format!("/sound/{key}"))
+            .and_then(|s| s.as_str())
+            && !plays(wanted, files)
+        {
+            return Err(Refused(format!("sound.{key} {}", unplayable(wanted, files))).into());
+        }
+    }
+
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .with_context(|| format!("cannot make {}", parent.display()))?;
@@ -609,13 +726,18 @@ pub fn grammar_dir() -> Option<PathBuf> {
     Some(user_path()?.parent()?.join("grammars"))
 }
 
-/// Where the themes of the user are, beside the file of the user.
-pub fn theme_dir() -> Option<PathBuf> {
-    theme_dir_of(&user_path()?)
+/// The directory of the file of the user, which holds the themes and the
+/// sounds too.
+pub fn user_dir() -> Option<PathBuf> {
+    Some(user_path()?.parent()?.to_owned())
 }
 
 fn theme_dir_of(user: &Path) -> Option<PathBuf> {
     Some(user.parent()?.join("themes"))
+}
+
+fn sound_dir_of(user: &Path) -> Option<PathBuf> {
+    Some(user.parent()?.join("sounds"))
 }
 
 #[cfg(test)]
@@ -1245,6 +1367,53 @@ mod tests {
         );
         let stored = std::fs::read_to_string(setup.user()).unwrap();
         assert!(!stored.contains("layout"), "{stored}");
+    }
+
+    #[test]
+    fn a_sound_is_a_bundled_one_or_a_file_of_the_user() {
+        let text = r#"{"sound":{"answer":"ding.mp3","fix":"gone.wav"}}"#;
+        let setup = Setup::new(text, None, &[]);
+        let sounds = setup.home.path().join("sounds");
+        std::fs::create_dir(&sounds).unwrap();
+        std::fs::write(sounds.join("ding.mp3"), "x").unwrap();
+
+        let config = setup.load();
+
+        assert!(config.sound.enabled, "on by default");
+        assert_eq!(config.sound.answer, "ding.mp3");
+        assert_eq!(config.sound.fix, "fanfare", "the fallback");
+        assert_eq!(config.notes.len(), 1, "{:?}", config.notes);
+        assert!(
+            config.notes[0].contains("sound.fix names `gone.wav`"),
+            "{:?}",
+            config.notes
+        );
+    }
+
+    #[test]
+    fn a_save_of_one_sound_setting_keeps_the_others() {
+        let setup = Setup::new(r#"{"sound":{"answer":"bell"}}"#, None, &[]);
+        let save =
+            |patch: serde_json::Value| update_at(None, &setup.user(), setup.repo.path(), &patch);
+
+        let config = save(serde_json::json!({"sound": {"enabled": false}})).unwrap();
+        assert!(!config.sound.enabled);
+        assert_eq!(config.sound.answer, "bell");
+
+        let error = save(serde_json::json!({"sound": {"fix": "gone.wav"}})).unwrap_err();
+        assert!(error.downcast_ref::<Refused>().is_some(), "{error:#}");
+        assert!(!setup.load().sound.enabled, "the file is as it was");
+    }
+
+    #[test]
+    fn a_repository_cannot_choose_the_sounds() {
+        let setup = Setup::new("{}", Some(r#"{"sound":{"enabled":true}}"#), &[]);
+
+        let error = load_from(None, Some(setup.user()), setup.repo.path())
+            .unwrap_err()
+            .to_string();
+
+        assert!(error.contains("sets sound"), "{error}");
     }
 
     #[test]
