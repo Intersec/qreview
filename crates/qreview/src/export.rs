@@ -1779,6 +1779,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_threads_that_the_agent_feeds_are_in_the_export() {
+        let repo = reviewed().await;
+        let session = session_of(&repo).await;
+        on_gerrit(&repo, &session).await;
+        session
+            .hold_rest(crate::session::RestStatus::Anonymous)
+            .await;
+        let fed = serde_json::json!([
+            { "path": "src/net.blk", "id": "p1", "patch_set": 1, "line": 3,
+              "message": "Only a signed-in reader sees this.",
+              "author": { "name": "Private Reviewer" }, "unresolved": true,
+              "updated": "2026-11-02 10:00:00.000000000" }
+        ]);
+
+        session.feed("Iretry", &fed, None).await.unwrap();
+
+        let text = change(&session, "Iretry").await.unwrap();
+        assert!(
+            text.contains("Only a signed-in reader sees this."),
+            "{text}"
+        );
+        assert!(text.contains("Private Reviewer"), "{text}");
+        assert!(
+            !text.contains("Check the result of read()."),
+            "the feed stands in for the anonymous read: {text}"
+        );
+    }
+
+    #[tokio::test]
     async fn the_threads_of_gerrit_that_wait_are_in_the_export() {
         let repo = reviewed().await;
         let session = session_of(&repo).await;

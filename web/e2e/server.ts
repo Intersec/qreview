@@ -18,6 +18,9 @@ export interface Running {
   /// Run a command of the agent on the repository, and answer what it
   /// printed.
   agent(args: string[]): string;
+  /// The same, without blocking the test: for a `wait`, which returns only
+  /// once the page asks something.
+  agentLater(args: string[]): Promise<string>;
 }
 
 export const BINARY = join(import.meta.dirname, '..', '..', 'target', 'release', 'qreview');
@@ -30,6 +33,9 @@ export async function start(
   options: {
     prev?: boolean;
     gerrit?: boolean;
+    /// With `gerrit`: no `gerrit.auth.command`, so REST reads as an
+    /// anonymous reader and sends no draft.
+    anonymous?: boolean;
     dirty?: boolean;
     /// One more change on top, which adds a Markdown file.
     markdown?: boolean;
@@ -65,7 +71,7 @@ export async function start(
   const config = {
     update: { url: '' },
     // The account of the fake Gerrit.
-    ...(options.gerrit
+    ...(options.gerrit && !options.anonymous
       ? { gerrit: { auth: { command: [join(fixture.bin!, 'gerrit-auth')] } } }
       : {}),
     ...options.config,
@@ -115,6 +121,14 @@ export async function start(
         cwd: fixture.repo,
         encoding: 'utf8',
         env: { ...inherited(), ...env },
+      }),
+    agentLater: (args) =>
+      new Promise((resolve, reject) => {
+        const child = spawn(BINARY, args, { cwd: fixture.repo, env: { ...inherited(), ...env } });
+        let out = '';
+        child.stdout?.on('data', (chunk) => (out += String(chunk)));
+        child.on('error', reject);
+        child.on('exit', () => resolve(out));
       }),
   };
 }

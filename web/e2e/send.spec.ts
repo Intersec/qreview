@@ -198,3 +198,139 @@ test('a draft published on Gerrit shows as its thread there', async ({ page }) =
     page.locator('.talk-box:not(.posted-box)', { hasText: 'Name it after' }),
   ).toHaveCount(0);
 });
+
+test.describe('without credentials for Gerrit', () => {
+  // `beforeEach` above started a server with credentials: this one has none.
+  test.beforeEach(async ({ page }) => {
+    server.stop();
+    server = await start({ gerrit: true, anonymous: true });
+    await page.goto(server.url);
+    await openChange(page, /net: retry the read/);
+    await openFile(page, 'net.blk');
+  });
+
+  test('Send says why when no agent listens', async ({ page }) => {
+    await page.locator('td.gutter-comment[data-column="new"]').first().click();
+    await page.getByRole('textbox').first().fill('No way out without an agent.');
+    await page.locator('form.talk-box').getByLabel('For Gerrit').check();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+
+    await page.getByRole('button', { name: 'Send to Gerrit · 1' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Send this change to Gerrit' });
+    await expect(dialog).toContainText('No gerrit.auth.command');
+    await expect(dialog.getByRole('button', { name: 'Send' })).toHaveCount(0);
+  });
+
+  test('Send hands the remark to the agent, which creates the draft with its own tools', async ({
+    page,
+  }) => {
+    await page.locator('td.gutter-comment[data-column="new"]').first().click();
+    await page.getByRole('textbox').first().fill('Please name this function after what it does.');
+    await page.locator('form.talk-box').getByLabel('For Gerrit').check();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+
+    // The fake agent waits, as `qreview wait` does in its loop.
+    const waited = server.agentLater(['wait', '--agent', 'Claude']);
+    await expect(page.getByText('Agent connected')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Send to Gerrit · 1' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Send this change to Gerrit' });
+    await expect(dialog).toContainText('the agent creates the drafts');
+    await page.keyboard.press('Enter');
+    await expect(dialog).toHaveCount(0);
+
+    // The wait carries the drafts, ready for the tools of the agent.
+    const { events } = JSON.parse(await waited) as {
+      events: {
+        kind: string;
+        outbox: {
+          change: number;
+          project: string;
+          drafts: {
+            id: string;
+            patchSet: number;
+            revision: string;
+            input: { path: string; line: number; message: string };
+          }[];
+        };
+      }[];
+    };
+    expect(events.map((e) => e.kind)).toEqual(['send']);
+    const outbox = events[0]!.outbox;
+    expect(outbox.change).toBe(12321);
+    expect(outbox.project).toBe('myproject');
+    const draft = outbox.drafts[0]!;
+    expect(draft.patchSet).toBe(2);
+    expect(draft.input.path).toBe('src/net.blk');
+    expect(draft.input.message).toBe('Please name this function after what it does.');
+
+    // Until the agent reports it, the remark waits, with the agent.
+    const sent = card(page, 'Please name this function');
+    await expect(sent.locator('.talk-tag-gerrit')).toHaveText('for Gerrit');
+
+    server.agent(['sent', draft.id, '--draft', 'mcp-draft-1']);
+
+    await expect(sent.locator('.talk-tag-gerrit')).toHaveText('draft on Gerrit');
+    await expect(page.getByRole('button', { name: /^Send to Gerrit/ })).toHaveCount(0);
+    // qreview itself wrote nothing to Gerrit.
+    expect(logged('curl.log')).not.toContain('request = "PUT"');
+    // A remark reported already is refused.
+    expect(() => server.agent(['sent', draft.id, '--draft', 'again'])).toThrow();
+  });
+
+  test('a refusal that the agent reports keeps the remark staged, and says why', async ({
+    page,
+  }) => {
+    await page.locator('td.gutter-comment[data-column="new"]').first().click();
+    await page.getByRole('textbox').first().fill('Gerrit will refuse this one.');
+    await page.locator('form.talk-box').getByLabel('For Gerrit').check();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+
+    const waited = server.agentLater(['wait', '--agent', 'Claude']);
+    await expect(page.getByText('Agent connected')).toBeVisible();
+    await page.getByRole('button', { name: 'Send to Gerrit · 1' }).click();
+    await page.keyboard.press('Enter');
+    const { events } = JSON.parse(await waited) as {
+      events: { outbox: { drafts: { id: string }[] } }[];
+    };
+
+    server.agent(['sent', events[0]!.outbox.drafts[0]!.id, '--error', 'the change is merged']);
+
+    await page.getByRole('button', { name: 'Send to Gerrit · 1' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Send this change to Gerrit' });
+    await expect(dialog.getByRole('alert').first()).toHaveText('the change is merged');
+  });
+
+  test('the threads that the agent feeds show as threads of Gerrit', async ({ page }) => {
+    const target = JSON.parse(server.agent(['target'])) as {
+      series: { key: string; subject: string }[];
+    };
+    const key = target.series.find((c) => c.subject.includes('retry the read'))!.key;
+    const comments = join(server.fixture.bin!, 'fed.json');
+    writeFileSync(
+      comments,
+      JSON.stringify({
+        'src/net.blk': [
+          {
+            id: 'fed1',
+            patch_set: 2,
+            line: 1,
+            author: { name: 'Private Reviewer' },
+            message: 'Only a signed-in reader sees this.',
+            unresolved: true,
+            updated: '2026-11-13 10:00:00.000000000',
+          },
+        ],
+      }),
+    );
+
+    const fed = JSON.parse(server.agent(['feed', '--key', key, '--comments', comments])) as {
+      comments: number;
+    };
+    expect(fed.comments).toBe(1);
+
+    await expect(
+      page.locator('.posted-box', { hasText: 'Only a signed-in reader sees this.' }),
+    ).toHaveCount(1);
+  });
+});

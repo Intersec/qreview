@@ -183,6 +183,9 @@ pub fn app(state: AppState) -> Router {
         .route("/api/gerrit/threads", get(gerrit_threads))
         .route("/api/changes/{key}/gerrit/send", post(send_drafts))
         .route("/api/series/gerrit/send", post(send_series_drafts))
+        .route("/api/changes/{key}/gerrit/outbox", get(outbox))
+        .route("/api/changes/{key}/gerrit/sent", post(agent_sent))
+        .route("/api/changes/{key}/gerrit/feed", post(feed))
         .route("/api/changes/{key}/mergelist", get(mergelist))
         .route("/api/comments", get(all_comments))
         .route("/api/events", get(events))
@@ -979,6 +982,13 @@ struct GerritStatus {
     reason: Option<String>,
     /// The address of the server, when one is known.
     base: Option<String>,
+    /// An agent that listens sends in place of REST. See section 6.10.
+    fallback: bool,
+    /// Which way a Send goes now.
+    send: crate::session::SendPath,
+    /// The remarks handed to the agent that it has not reported, or that
+    /// Gerrit refused.
+    handed: Vec<crate::session::Handed>,
 }
 
 /// What the server waits on now: the slow calls in flight, oldest first.
@@ -1007,6 +1017,9 @@ async fn gerrit_status(State(state): State<AppState>) -> Json<GerritStatus> {
         rest: rest.status,
         reason: rest.reason,
         base: rest.client.map(|c| c.base().to_owned()),
+        fallback: rest.status.agent_may_send(),
+        send: rest.status.send_path(state.events.agent_listens()),
+        handed: session.handed(),
     })
 }
 
@@ -1077,6 +1090,10 @@ struct SendBody {
     /// The remarks to send. Every staged one when it is missing.
     #[serde(default)]
     ids: Option<Vec<String>>,
+    /// Hand again the remarks that the agent holds. Without it they stay
+    /// out, even when named: another page may not know they left.
+    #[serde(default)]
+    again: bool,
 }
 
 /// Only the reader sends to Gerrit. No command of the agent calls this,
@@ -1094,6 +1111,20 @@ fn from_the_page(via: Option<axum::Extension<Via>>) -> Result<(), ApiError> {
     }
 }
 
+/// Which way a Send goes now. See section 6.10.
+async fn send_path(
+    state: &AppState,
+    session: &crate::session::Session,
+) -> crate::session::SendPath {
+    session
+        .gerrit_rest()
+        .await
+        .status
+        .send_path(state.events.agent_listens())
+}
+
+/// Send the staged remarks of a change: over REST with an authorization,
+/// or handed to the agent that listens without one.
 async fn send_drafts(
     State(state): State<AppState>,
     via: Option<axum::Extension<Via>>,
@@ -1101,8 +1132,15 @@ async fn send_drafts(
     body: Option<Json<SendBody>>,
 ) -> Result<Json<crate::session::Sent>, ApiError> {
     from_the_page(via)?;
-    let ids = body.and_then(|Json(body)| body.ids);
+    let Json(SendBody { ids, again }) = body.unwrap_or_default();
     let session = state.session.read().await;
+    if send_path(&state, &session).await == crate::session::SendPath::Agent {
+        let sent = session.hand_drafts(&key, ids.as_deref(), again).await?;
+        if !sent.handed.is_empty() {
+            state.events.push_sends(std::slice::from_ref(&key));
+        }
+        return Ok(Json(sent));
+    }
     let sent = session.send_drafts(&key, ids.as_deref()).await?;
     for id in &sent.sent {
         state
@@ -1113,29 +1151,53 @@ async fn send_drafts(
     Ok(Json(sent))
 }
 
+/// The same for every change of the series, or for the remarks of the
+/// body. To the agent, the whole Send goes in one wait.
 async fn send_series_drafts(
     State(state): State<AppState>,
     via: Option<axum::Extension<Via>>,
+    body: Option<Json<SendBody>>,
 ) -> Result<Json<crate::session::Sent>, ApiError> {
     from_the_page(via)?;
+    let Json(SendBody { ids, again }) = body.unwrap_or_default();
     let session = state.session.read().await;
+    let to_agent = send_path(&state, &session).await == crate::session::SendPath::Agent;
     let mut out = crate::session::Sent::default();
+    let mut handing = Vec::new();
     for key in session.staged_keys() {
-        // A change that fails holds back no other one of the series.
-        let sent = match session.send_drafts(&key, None).await {
-            Ok(sent) => sent,
-            Err(error) => crate::session::Sent {
-                sent: Vec::new(),
-                failed: session
-                    .staged_ids(&key)
-                    .into_iter()
-                    .map(|id| crate::session::SendFailure {
-                        id,
-                        error: format!("{error:#}"),
-                    })
-                    .collect(),
-            },
+        let only: Option<Vec<String>> = ids.as_ref().map(|ids| {
+            session
+                .staged_ids(&key)
+                .into_iter()
+                .filter(|id| ids.contains(id))
+                .collect()
+        });
+        if only.as_ref().is_some_and(Vec::is_empty) {
+            continue;
+        }
+        let result = if to_agent {
+            session
+                .prepare_hand(&key, only.as_deref(), again)
+                .await
+                .map(|h| {
+                    handing.push(h);
+                    crate::session::Sent::default()
+                })
+        } else {
+            session.send_drafts(&key, only.as_deref()).await
         };
+        // A change that fails holds back no other one of the series.
+        let sent = result.unwrap_or_else(|error| crate::session::Sent {
+            failed: only
+                .unwrap_or_else(|| session.staged_ids(&key))
+                .into_iter()
+                .map(|id| crate::session::SendFailure {
+                    id,
+                    error: format!("{error:#}"),
+                })
+                .collect(),
+            ..Default::default()
+        });
         for id in &sent.sent {
             state
                 .events
@@ -1144,8 +1206,96 @@ async fn send_series_drafts(
         out.sent.extend(sent.sent);
         out.failed.extend(sent.failed);
     }
+    // No await from here to the push: a request cut before hands nothing,
+    // and a wait wakes once, on the whole Send.
+    let mut keys = Vec::new();
+    for handing in handing {
+        let key = handing.key().to_owned();
+        let sent = session.hand(handing);
+        if !sent.handed.is_empty() {
+            keys.push(key);
+        }
+        out.failed.extend(sent.failed);
+        out.handed.extend(sent.handed);
+    }
+    state.events.push_sends(&keys);
 
     Ok(Json(out))
+}
+
+/// The drafts that the agent creates for a change, ready for its tools of
+/// Gerrit.
+async fn outbox(
+    State(state): State<AppState>,
+    Path(key): Path<String>,
+) -> Result<Json<crate::session::Outbox>, ApiError> {
+    let session = state.session.read().await;
+
+    Ok(Json(session.outbox(&key).await?))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SentBody {
+    /// The remark that the reader handed to the agent.
+    id: String,
+    /// The id that Gerrit gave the draft.
+    #[serde(default)]
+    draft: Option<String>,
+    /// Why Gerrit refused it.
+    #[serde(default)]
+    error: Option<String>,
+}
+
+/// The agent reports a remark that the reader handed it. A remark the
+/// reader did not hand is refused.
+async fn agent_sent(
+    State(state): State<AppState>,
+    Path(key): Path<String>,
+    Json(body): Json<SentBody>,
+) -> Result<StatusCode, ApiError> {
+    let failed = body.error.is_some();
+    let session = state.session.read().await;
+    session
+        .agent_sent(&key, &body.id, body.draft, body.error)
+        .await
+        .map_err(|unsent| match unsent {
+            crate::session::Unsent::NotHanded(message) => ApiError {
+                status: StatusCode::CONFLICT,
+                code: "notHanded",
+                message,
+            },
+            crate::session::Unsent::Store(error) => ApiError::from(error),
+        })?;
+    drop(session);
+    let kind = if failed { Kind::SendFailed } else { Kind::Sent };
+    state.events.push(kind, Author::Agent, &key, Some(&body.id));
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct FeedBody {
+    comments: serde_json::Value,
+    #[serde(default)]
+    drafts: Option<serde_json::Value>,
+}
+
+/// The comments of Gerrit that the agent read on a change, with its own
+/// credentials.
+async fn feed(
+    State(state): State<AppState>,
+    Path(key): Path<String>,
+    Json(body): Json<FeedBody>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let session = state.session.read().await;
+    let count = session
+        .feed(&key, &body.comments, body.drafts.as_ref())
+        .await?;
+    drop(session);
+    state.events.push(Kind::Fed, Author::Agent, &key, None);
+
+    Ok(Json(serde_json::json!({ "key": key, "comments": count })))
 }
 
 /// The review of a change, and where each comment lands in the patch set
@@ -2833,6 +2983,325 @@ mod tests {
                 .contains("Gerrit is off"),
             "{body}"
         );
+    }
+
+    /// The fixture as Gerrit holds it: the change `I8f3ac21` at its head,
+    /// as patch set 1, and REST in the state given, with no client.
+    async fn held_on_gerrit(repo: &Repo, rest: crate::session::RestStatus) -> AppState {
+        let session = session_of(repo, Options::new()).await;
+        let change = repo.on_gerrit("I8f3ac21", 12321, "HEAD").await;
+        session.hold_gerrit(change, Vec::new()).await;
+        session.hold_rest(rest).await;
+        AppState::new(session, TOKEN.to_owned())
+    }
+
+    /// Stage a remark for Gerrit on the second line, and answer its id.
+    async fn staged(server: &Router) -> String {
+        let (code, remark) = json(
+            server.clone(),
+            post(
+                "/api/changes/I8f3ac21/comments",
+                r#"{"scope":"line","file":"src/a.blk","side":"new","startLine":2,"endLine":2,
+                    "body":"Name it after what it does.","gerrit":{}}"#,
+            ),
+        )
+        .await;
+        assert_eq!(code, StatusCode::CREATED, "{remark}");
+        remark["id"].as_str().unwrap().to_owned()
+    }
+
+    async fn kinds(state: &AppState) -> Vec<Kind> {
+        let batch = state
+            .events
+            .after(Some(0), std::time::Duration::ZERO, None)
+            .await;
+        batch.events.into_iter().map(|e| e.kind).collect()
+    }
+
+    #[tokio::test]
+    async fn without_credentials_a_send_goes_to_the_agent_that_listens() {
+        use crate::session::RestStatus;
+
+        let repo = fixture().await;
+        let state = held_on_gerrit(&repo, RestStatus::Anonymous).await;
+        let server = app(state.clone());
+        let id = staged(&server).await;
+
+        // No agent listens: Send says why, as it did before.
+        let (code, body) = json(
+            server.clone(),
+            post("/api/changes/I8f3ac21/gerrit/send", "{}"),
+        )
+        .await;
+        assert_ne!(code, StatusCode::OK);
+        assert!(
+            body["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("Anonymous"),
+            "{body}"
+        );
+        let (_, status) = json(server.clone(), get_with_cookie("/api/gerrit/status", TOKEN)).await;
+        assert_eq!(status["send"], "none");
+        assert_eq!(status["fallback"], true);
+
+        let _agent = state.events.agent_waits();
+        let (_, status) = json(server.clone(), get_with_cookie("/api/gerrit/status", TOKEN)).await;
+        assert_eq!(status["send"], "agent");
+
+        let (code, sent) = json(
+            server.clone(),
+            post("/api/changes/I8f3ac21/gerrit/send", "{}"),
+        )
+        .await;
+        assert_eq!(code, StatusCode::OK, "{sent}");
+        assert_eq!(sent["handed"], serde_json::json!([id]));
+        assert_eq!(sent["sent"], serde_json::json!([]));
+        assert!(kinds(&state).await.contains(&Kind::Send));
+
+        // The agent reads the drafts, ready for its tools of Gerrit.
+        let (_, outbox) = json(
+            server.clone(),
+            get_with_cookie("/api/changes/I8f3ac21/gerrit/outbox", TOKEN),
+        )
+        .await;
+        assert_eq!(outbox["change"], 12321);
+        assert_eq!(outbox["project"], "myproject");
+        let draft = &outbox["drafts"][0];
+        assert_eq!(draft["id"], id.as_str());
+        assert_eq!(draft["patchSet"], 1);
+        assert_eq!(draft["revision"], repo.sha("HEAD").await.as_str());
+        assert_eq!(draft["input"]["path"], "src/a.blk");
+        assert_eq!(draft["input"]["line"], 2);
+        assert_eq!(draft["input"]["message"], "Name it after what it does.");
+        assert_eq!(draft["input"]["unresolved"], true);
+
+        // Only a remark that the reader handed is taken.
+        let (code, _) = json(
+            server.clone(),
+            post(
+                "/api/changes/I8f3ac21/gerrit/sent",
+                r#"{"id":"c-other","draft":"d0"}"#,
+            ),
+        )
+        .await;
+        assert_eq!(code, StatusCode::CONFLICT);
+
+        // A refusal keeps it staged, and says why.
+        let failed = format!(r#"{{"id":"{id}","error":"no such patch set"}}"#);
+        json(
+            server.clone(),
+            post("/api/changes/I8f3ac21/gerrit/sent", &failed),
+        )
+        .await;
+        let (_, status) = json(server.clone(), get_with_cookie("/api/gerrit/status", TOKEN)).await;
+        assert_eq!(status["handed"][0]["error"], "no such patch set");
+        let (_, outbox) = json(
+            server.clone(),
+            get_with_cookie("/api/changes/I8f3ac21/gerrit/outbox", TOKEN),
+        )
+        .await;
+        assert_eq!(
+            outbox["drafts"],
+            serde_json::json!([]),
+            "a refused remark waits for Send"
+        );
+
+        // Sent again, and created this time.
+        json(
+            server.clone(),
+            post("/api/changes/I8f3ac21/gerrit/send", "{}"),
+        )
+        .await;
+        let done = format!(r#"{{"id":"{id}","draft":"d1"}}"#);
+        let (code, _) = json(
+            server.clone(),
+            post("/api/changes/I8f3ac21/gerrit/sent", &done),
+        )
+        .await;
+        assert_eq!(code, StatusCode::NO_CONTENT);
+
+        let session = state.session.read().await;
+        let stored = session.store.load("I8f3ac21", "").unwrap().comments;
+        let gerrit = stored[0].gerrit.as_ref().unwrap();
+        assert_eq!(gerrit.state, crate::store::model::Outbox::Sent);
+        assert_eq!(gerrit.id.as_deref(), Some("d1"));
+        assert!(session.handed().is_empty());
+        assert!(kinds(&state).await.contains(&Kind::Sent));
+    }
+
+    // A Send of the series must reach a waiting agent in one wait: a wait
+    // wakes on the first event.
+    // Two threads, as the server runs: the wait wakes while the send goes on.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_series_send_reaches_a_waiting_agent_in_one_batch() {
+        use crate::session::RestStatus;
+
+        let repo = build_repo(&[
+            commit("first: start").file("src/a.blk", "one\ntwo\n"),
+            commit("second: go on")
+                .file("src/a.blk", "one\nTWO\n")
+                .change_id("I8f3ac21"),
+            commit("third: and on")
+                .file("src/a.blk", "one\nTWO\nthree\n")
+                .change_id("I9d4be32"),
+        ])
+        .await;
+        let session = session_of(&repo, Options::new()).await;
+        for (id, number, rev) in [("I8f3ac21", 12321, "HEAD~1"), ("I9d4be32", 12322, "HEAD")] {
+            session
+                .hold_gerrit(repo.on_gerrit(id, number, rev).await, Vec::new())
+                .await;
+        }
+        session.hold_rest(RestStatus::Anonymous).await;
+        let state = AppState::new(session, TOKEN.to_owned());
+        let server = app(state.clone());
+        for key in ["I8f3ac21", "I9d4be32"] {
+            let (code, remark) = json(
+                server.clone(),
+                post(
+                    &format!("/api/changes/{key}/comments"),
+                    r#"{"scope":"line","file":"src/a.blk","side":"new","startLine":2,"endLine":2,
+                        "body":"Name it.","gerrit":{}}"#,
+                ),
+            )
+            .await;
+            assert_eq!(code, StatusCode::CREATED, "{remark}");
+        }
+
+        let (_, start) = json(server.clone(), get_with_cookie("/api/events", TOKEN)).await;
+        let next = start["next"].as_u64().unwrap();
+        let wait = tokio::spawn(json(
+            server.clone(),
+            get_with_cookie(
+                &format!("/api/events?after={next}&who=agent&wait=5000"),
+                TOKEN,
+            ),
+        ));
+        while !state.events.agent_listens() {
+            tokio::task::yield_now().await;
+        }
+
+        let (code, sent) = json(server.clone(), post("/api/series/gerrit/send", "{}")).await;
+        assert_eq!(code, StatusCode::OK, "{sent}");
+        assert_eq!(sent["handed"].as_array().unwrap().len(), 2, "{sent}");
+
+        let (_, batch) = wait.await.unwrap();
+        let mut sends: Vec<&str> = batch["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["kind"] == "send")
+            .filter_map(|e| e["key"].as_str())
+            .collect();
+        sends.sort_unstable();
+        assert_eq!(sends, ["I8f3ac21", "I9d4be32"], "{batch}");
+    }
+
+    #[tokio::test]
+    async fn a_series_send_hands_no_remark_the_agent_holds_unless_again() {
+        use crate::session::RestStatus;
+
+        let repo = build_repo(&[
+            commit("first: start").file("src/a.blk", "one\ntwo\n"),
+            commit("second: go on")
+                .file("src/a.blk", "one\nTWO\n")
+                .change_id("I8f3ac21"),
+            commit("third: and on")
+                .file("src/a.blk", "one\nTWO\nthree\n")
+                .change_id("I9d4be32"),
+        ])
+        .await;
+        let session = session_of(&repo, Options::new()).await;
+        for (id, number, rev) in [("I8f3ac21", 12321, "HEAD~1"), ("I9d4be32", 12322, "HEAD")] {
+            session
+                .hold_gerrit(repo.on_gerrit(id, number, rev).await, Vec::new())
+                .await;
+        }
+        session.hold_rest(RestStatus::Anonymous).await;
+        let state = AppState::new(session, TOKEN.to_owned());
+        let server = app(state.clone());
+        let _agent = state.events.agent_waits();
+        let mut ids = Vec::new();
+        for key in ["I8f3ac21", "I9d4be32"] {
+            let (_, remark) = json(
+                server.clone(),
+                post(
+                    &format!("/api/changes/{key}/comments"),
+                    r#"{"scope":"line","file":"src/a.blk","side":"new","startLine":2,"endLine":2,
+                        "body":"Name it.","gerrit":{}}"#,
+                ),
+            )
+            .await;
+            ids.push(remark["id"].as_str().unwrap().to_owned());
+        }
+        json(
+            server.clone(),
+            post("/api/changes/I8f3ac21/gerrit/send", "{}"),
+        )
+        .await;
+
+        // A page that missed the first Send still counts both remarks.
+        let both = format!(r#"{{"ids":["{}","{}"]}}"#, ids[0], ids[1]);
+        let (_, sent) = json(server.clone(), post("/api/series/gerrit/send", &both)).await;
+        assert_eq!(sent["handed"], serde_json::json!([ids[1]]), "{sent}");
+        let (_, sent) = json(server.clone(), post("/api/series/gerrit/send", "{}")).await;
+        assert_eq!(sent["handed"], serde_json::json!([]), "{sent}");
+
+        // The reader hands it again, on purpose.
+        let again = format!(r#"{{"ids":["{}"],"again":true}}"#, ids[0]);
+        let (_, sent) = json(server.clone(), post("/api/series/gerrit/send", &again)).await;
+        assert_eq!(sent["handed"], serde_json::json!([ids[0]]), "{sent}");
+    }
+
+    #[tokio::test]
+    async fn with_credentials_a_send_takes_rest_even_when_an_agent_listens() {
+        use crate::session::RestStatus;
+
+        let repo = fixture().await;
+        let state = held_on_gerrit(&repo, RestStatus::Ok).await;
+        let server = app(state.clone());
+        staged(&server).await;
+        let _agent = state.events.agent_waits();
+
+        let (_, status) = json(server.clone(), get_with_cookie("/api/gerrit/status", TOKEN)).await;
+        assert_eq!(status["send"], "rest");
+        assert_eq!(status["fallback"], false);
+
+        // The test holds no REST client, so the send fails: on REST.
+        let (code, body) = json(
+            server.clone(),
+            post("/api/changes/I8f3ac21/gerrit/send", "{}"),
+        )
+        .await;
+        assert_ne!(code, StatusCode::OK);
+        assert!(
+            body["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("REST is Ok in this test"),
+            "{body}"
+        );
+        assert!(state.session.read().await.handed().is_empty());
+        assert!(!kinds(&state).await.contains(&Kind::Send));
+    }
+
+    #[tokio::test]
+    async fn the_agent_cannot_hand_itself_a_send_through_the_socket() {
+        use crate::session::RestStatus;
+
+        let repo = fixture().await;
+        let state = held_on_gerrit(&repo, RestStatus::Anonymous).await;
+        staged(&app(state.clone())).await;
+        let _agent = state.events.agent_waits();
+
+        let (code, _) = json(
+            on_socket(app(state.clone())),
+            post("/api/changes/I8f3ac21/gerrit/send", "{}"),
+        )
+        .await;
+        assert_eq!(code, StatusCode::FORBIDDEN);
+        assert!(state.session.read().await.handed().is_empty());
     }
 
     #[tokio::test]

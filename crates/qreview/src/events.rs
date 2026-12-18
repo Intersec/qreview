@@ -39,8 +39,16 @@ pub enum Kind {
     /// The agent waits again after it wrote: its work is over, and a page
     /// that held its reloads catches up once.
     Idle,
-    /// The reader sent a remark to Gerrit as a draft.
+    /// A remark is a draft on Gerrit now: the reader sent it over REST, or
+    /// the agent reports the one that the reader handed it.
     Sent,
+    /// The reader clicked Send with no authorization for REST, and hands
+    /// the staged remarks of the change to the agent. See section 6.10.
+    Send,
+    /// The agent reports that Gerrit refused a remark the reader handed it.
+    SendFailed,
+    /// The agent gave the comments of Gerrit that it read on a change.
+    Fed,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -232,6 +240,18 @@ struct Log {
     kept: VecDeque<Event>,
 }
 
+impl Log {
+    /// Number the event and keep it, dropping the oldest past `KEPT`.
+    fn append(&mut self, mut event: Event) {
+        self.last += 1;
+        event.seq = self.last;
+        self.kept.push_back(event);
+        if self.kept.len() > KEPT {
+            self.kept.pop_front();
+        }
+    }
+}
+
 impl Events {
     /// Mark an agent as waiting until the guard is dropped.
     ///
@@ -352,6 +372,27 @@ impl Events {
         self.push_with(kind, author, key, id, None);
     }
 
+    /// One `send` per change, seen at once: a wait wakes on the first event,
+    /// and must find the whole Send there.
+    pub fn push_sends(&self, keys: &[String]) {
+        {
+            let mut log = self.log.lock().expect("the event log is poisoned");
+            for key in keys {
+                log.append(Event {
+                    seq: 0,
+                    kind: Kind::Send,
+                    author: Author::Reader,
+                    key: key.clone(),
+                    id: None,
+                    from: None,
+                    to: None,
+                    from_key: None,
+                });
+            }
+        }
+        self.notify.notify_waiters();
+    }
+
     pub fn push_migrated(&self, key: &str, versions: Versions<'_>) {
         self.push_with(Kind::Migrated, Author::Agent, key, None, Some(versions));
     }
@@ -380,9 +421,8 @@ impl Events {
         }
         {
             let mut log = self.log.lock().expect("the event log is poisoned");
-            log.last += 1;
-            let event = Event {
-                seq: log.last,
+            log.append(Event {
+                seq: 0,
                 kind,
                 author,
                 key: key.to_owned(),
@@ -390,11 +430,7 @@ impl Events {
                 from: versions.as_ref().map(|v| v.from.to_owned()),
                 to: versions.as_ref().map(|v| v.to.to_owned()),
                 from_key: versions.as_ref().map(|v| v.from_key.to_owned()),
-            };
-            log.kept.push_back(event);
-            if log.kept.len() > KEPT {
-                log.kept.pop_front();
-            }
+            });
         }
         self.notify.notify_waiters();
     }

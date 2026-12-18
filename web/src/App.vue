@@ -38,6 +38,7 @@ import { useReview, type Remark } from './stores/review';
 import { THREADS } from './diff/threads';
 import { readable } from './diff/paths';
 import { any as anyDraft } from './diff/drafts';
+import { sendPath } from './send';
 import { describe as describeTask } from './activity';
 import { show as showSignal, signalOf } from './favicon';
 import { applyTheme } from './colors';
@@ -206,11 +207,35 @@ async function sendToGerrit() {
   }
 }
 
+/// Which way Send goes: REST, the agent, or nowhere.
+const sendGoes = computed(() => sendPath(gerritStatus.value, agent.value));
+
 /// Why Send cannot send, for its title.
 const noSend = computed(() =>
-  gerritStatus.value?.rest === 'ok'
+  sendGoes.value !== 'none'
     ? null
     : (gerritStatus.value?.reason ?? 'Gerrit takes no draft from this run'),
+);
+
+/// How Send goes, for the title of its buttons.
+const sendHow = computed(() =>
+  sendGoes.value === 'agent' ? ', through the agent and its Gerrit tools' : '',
+);
+
+/// The remarks the agent holds and has not reported, and why Gerrit
+/// refused the others.
+const handedPending = computed(
+  () =>
+    new Set((gerritStatus.value?.handed ?? []).filter((h) => h.error === null).map((h) => h.id)),
+);
+const sendErrors = computed(
+  () =>
+    new Map([
+      ...(gerritStatus.value?.handed ?? [])
+        .filter((h) => h.error !== null)
+        .map((h): [string, string] => [h.id, h.error!]),
+      ...sendFailed.value,
+    ]),
 );
 
 async function jumpTo(thread: { key: string; comment: Comment }) {
@@ -971,7 +996,7 @@ onBeforeUnmount(() => {
           v-if="stagedHere.length > 0"
           type="button"
           class="chip chip-gerrit"
-          :title="noSend ?? 'Send the remarks for Gerrit of this change, as drafts'"
+          :title="noSend ?? `Send the remarks for Gerrit of this change, as drafts${sendHow}`"
           @click="openSend('change')"
         >
           Send to Gerrit<span class="count"> · {{ stagedHere.length }}</span>
@@ -980,7 +1005,7 @@ onBeforeUnmount(() => {
           v-if="stagedSeries.length > stagedHere.length"
           type="button"
           class="chip chip-gerrit"
-          :title="noSend ?? 'Send the remarks for Gerrit of every change, as drafts'"
+          :title="noSend ?? `Send the remarks for Gerrit of every change, as drafts${sendHow}`"
           @click="openSend('series')"
         >
           Send the series<span class="count"> · {{ stagedSeries.length }}</span>
@@ -1452,7 +1477,9 @@ onBeforeUnmount(() => {
       :series="sending === 'series'"
       :staged="sending === 'series' ? stagedSeries : stagedHere"
       :status="gerritStatus"
-      :failed="sendFailed"
+      :failed="sendErrors"
+      :agent="agent"
+      :handed="handedPending"
       :sending="sendBusy"
       :subject-of="subjectOf"
       :unpushed="

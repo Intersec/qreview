@@ -270,6 +270,23 @@ async fn agent_command(cli: &cli::Cli, cwd: &std::path::Path) -> Result<Option<i
                 false => print!("{}", client.get_text(&format!("/api/export?{key}")).await?),
             }
         }
+        Some(cli::Command::Sent { id, draft, error }) => {
+            let client = agent::connect(cwd).await?;
+            print(&agent::sent(&client, id, draft.as_deref(), error.as_deref()).await?);
+        }
+        Some(cli::Command::Feed {
+            key,
+            comments,
+            drafts,
+        }) => {
+            if comments == "-" && drafts.as_deref() == Some("-") {
+                anyhow::bail!("only one of --comments and --drafts can read standard input");
+            }
+            let client = agent::connect(cwd).await?;
+            let comments = agent::json_of(comments)?;
+            let drafts = drafts.as_deref().map(agent::json_of).transpose()?;
+            print(&agent::feed(&client, key, &comments, drafts.as_ref()).await?);
+        }
         Some(cli::Command::Skill) => print!("{}", agent::SKILL),
         _ => return Ok(None),
     }

@@ -4,10 +4,12 @@
 // Gerrit. See section 5.8 of the design.
 //
 // A dialog, as for Fix: the list says exactly what leaves this tool, and
-// nothing leaves without Enter.
+// nothing leaves without Enter. It says which way the drafts go: over REST,
+// or through the agent when the run has no credentials (section 6.10).
 
 import { computed, onBeforeUnmount, onMounted } from 'vue';
 import type { Comment, GerritStatus } from '@/api/types';
+import { sendPath } from '@/send';
 
 type Remark = { key: string; comment: Comment };
 
@@ -26,11 +28,16 @@ const props = defineProps<{
   subjectOf: (key: string) => string | undefined;
   /// The changes whose current version Gerrit does not hold yet.
   unpushed?: string[];
+  /// An agent listens.
+  agent?: boolean;
+  /// The remarks handed to the agent that it has not reported yet.
+  handed?: Set<string>;
 }>();
 const emit = defineEmits<{ send: []; close: [] }>();
 
 const what = computed(() => (props.series ? 'the series' : 'this change'));
-const allowed = computed(() => props.status?.rest === 'ok');
+const path = computed(() => sendPath(props.status, props.agent ?? false));
+const allowed = computed(() => path.value !== 'none');
 
 function place(comment: Comment): string {
   const anchor = comment.anchor;
@@ -108,6 +115,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true));
           {{ staged.length === 1 ? 'remark becomes a draft' : 'remarks become drafts' }}
           on Gerrit. Only you see a draft until you publish it there.
         </p>
+        <p v-if="path === 'rest'" class="fix-note send-path">
+          Sent over the REST API of Gerrit, under your account.
+        </p>
+        <p v-else-if="path === 'agent'" class="fix-note send-path">
+          qreview has no credentials for Gerrit, so the agent creates the drafts with its own Gerrit
+          tools. Each remark shows as sent when the agent reports it.
+        </p>
         <ul class="fix-list">
           <template v-for="group in groups" :key="group.key">
             <li v-if="series" class="fix-change">{{ group.subject }}</li>
@@ -115,6 +129,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true));
               <code>{{ place(remark.comment) }}</code>
               <span v-if="remark.comment.parent" class="send-set">reply</span>
               <span class="send-set">patch set {{ remark.comment.gerrit?.patchSet }}</span>
+              <span
+                v-if="handed?.has(remark.comment.id)"
+                class="send-set"
+                title="Handed to the agent, which has not reported it yet"
+                >with the agent</span
+              >
               {{ firstLine(remark.comment) }}
               <p v-if="failed.has(remark.comment.id)" class="send-failed" role="alert">
                 {{ failed.get(remark.comment.id) }}

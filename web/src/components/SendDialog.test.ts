@@ -46,6 +46,8 @@ function dialog(
   status: GerritStatus | null,
   failed = new Map<string, string>(),
   unpushed: string[] = [],
+  agent = false,
+  handed = new Set<string>(),
 ) {
   return mount(SendDialog, {
     props: {
@@ -56,6 +58,8 @@ function dialog(
       sending: false,
       subjectOf: (key: string) => (key === 'I1' ? 'net: retry' : undefined),
       unpushed,
+      agent,
+      handed,
     },
     attachTo: document.body,
   });
@@ -103,6 +107,40 @@ describe('the dialog of Send', () => {
 
     press('Enter');
     expect(wrapper.emitted('send')).toHaveLength(1);
+  });
+
+  it('says that REST sends, under the account of the reader', () => {
+    wrapper = dialog(ok, new Map(), [], true);
+    expect(wrapper.get('.send-path').text()).toContain('REST API of Gerrit');
+  });
+
+  it('hands the remarks to the agent that listens, without credentials', () => {
+    const anonymous: GerritStatus = {
+      rest: 'anonymous',
+      reason: 'No gerrit.auth.command in the configuration of the user',
+      base: null,
+      fallback: true,
+    };
+    wrapper = dialog(anonymous, new Map(), [], true, new Set(['a']));
+    expect(wrapper.get('.send-path').text()).toContain('the agent creates the drafts');
+    expect(wrapper.text()).toContain('with the agent');
+    expect(wrapper.text()).not.toContain('gerrit.auth.command');
+
+    press('Enter');
+    expect(wrapper.emitted('send')).toHaveLength(1);
+  });
+
+  it('keeps the reason when no agent listens', () => {
+    wrapper = dialog(
+      { rest: 'anonymous', reason: 'No gerrit.auth.command', base: null, fallback: true },
+      new Map(),
+      [],
+      false,
+    );
+    expect(wrapper.find('.send-path').exists()).toBe(false);
+    expect(wrapper.text()).toContain('No gerrit.auth.command');
+    press('Enter');
+    expect(wrapper.emitted('send')).toBeUndefined();
   });
 
   it('closes on Escape', () => {
