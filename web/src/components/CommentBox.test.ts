@@ -9,6 +9,7 @@ import { computed } from 'vue';
 import { describe, expect, it } from 'vitest';
 import CommentBox from './CommentBox.vue';
 import { THREADS, type Threads } from '@/diff/threads';
+import type { Side } from '@/api/types';
 
 /// Send a real key to the text area and say whether the browser kept it.
 function press(area: HTMLTextAreaElement, key: string, ctrl: boolean, shift = false) {
@@ -74,12 +75,15 @@ describe('the keys that save', () => {
 });
 
 describe('the For Gerrit box', () => {
-  function box(remark: boolean, onGerrit: boolean) {
+  /// `onGerrit` is a version read against its parent, or a list of the
+  /// columns that Gerrit takes.
+  function box(remark: boolean, onGerrit: boolean | Side[], side?: Side) {
+    const sides: Side[] = onGerrit === true ? ['old', 'new'] : onGerrit === false ? [] : onGerrit;
     const threads = {
-      onGerrit: computed(() => onGerrit),
+      gerritSides: computed(() => sides),
     } as unknown as Threads;
     return mount(CommentBox, {
-      props: { label: 'Comment', start: 'A remark.', remark },
+      props: { label: 'Comment', start: 'A remark.', remark, side },
       global: { provide: { [THREADS as symbol]: threads } },
     });
   }
@@ -118,5 +122,14 @@ describe('the For Gerrit box', () => {
 
   it('is not there on a reply', () => {
     expect(box(false, true).find('input[type=checkbox]').exists()).toBe(false);
+  });
+
+  // Two patch sets: Gerrit takes the right column, which is the newer one.
+  it('is there on the right column of two patch sets', () => {
+    expect(box(true, ['new'], 'new').find('input[type=checkbox]').exists()).toBe(true);
+  });
+
+  it('is not there on the left column of two patch sets', () => {
+    expect(box(true, ['new'], 'old').find('input[type=checkbox]').exists()).toBe(false);
   });
 });

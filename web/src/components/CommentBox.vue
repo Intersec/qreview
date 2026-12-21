@@ -2,6 +2,7 @@
 import { computed, inject, onMounted, ref, watch } from 'vue';
 import { drop, read, write } from '@/diff/drafts';
 import { THREADS } from '@/diff/threads';
+import type { Side } from '@/api/types';
 
 const props = defineProps<{
   start?: string;
@@ -12,6 +13,8 @@ const props = defineProps<{
   askable?: boolean;
   /// The box writes a new remark, which can go to Gerrit.
   remark?: boolean;
+  /// The column of the remark. A remark about a file stands on the new side.
+  side?: Side;
   /// The box replies to a thread of Gerrit: the reply can go out in it, and
   /// resolve it.
   gerritReply?: boolean;
@@ -21,11 +24,13 @@ const emit = defineEmits<{
   cancel: [];
 }>();
 
-/// The For Gerrit box, on a new remark on a version that Gerrit holds, or
+/// The For Gerrit box, on a new remark in a column that Gerrit takes, or
 /// on a reply to a thread of Gerrit, which always has its patch set there.
 const threads = inject(THREADS, null);
 const offersGerrit = computed(
-  () => props.gerritReply === true || (props.remark === true && threads?.onGerrit?.value === true),
+  () =>
+    props.gerritReply === true ||
+    (props.remark === true && (threads?.gerritSides?.value ?? []).includes(props.side ?? 'new')),
 );
 /// Clear at first: a remark is talk with the agent until the reader says
 /// it goes to Gerrit.
