@@ -1523,7 +1523,7 @@ PUT /a/changes/myproject~12321/revisions/<revision>/drafts
 | `in_reply_to` | On a reply to a thread of Gerrit, the id of the last comment of that thread when the reader sends (section 6.8). The reply takes the `path` of the comment that opens the thread, so a reply to a remark about the change goes to `/PATCHSET_LEVEL` |
 | `unresolved` | `true` on a remark. On a reply, the opposite of `gerrit.resolve` |
 
-A line of the commit message moves down by the header that Gerrit adds, the reverse of section 6.3. A remark on the left column of a diff between two patch sets has no place in Gerrit as qreview stores it, so For Gerrit is disabled there.
+A line of the commit message moves down by the header that Gerrit adds, the reverse of section 6.3. A remark on the right column of a diff between two patch sets is a remark on the newer patch set: its lines are the lines of that patch set, whatever the left column is, and Gerrit keeps no base with a draft. A remark on the left column of such a diff has no place in Gerrit as qreview stores it, so For Gerrit is disabled there.
 
 The answer is the draft, with its `id`. qreview writes `state: "sent"`, `id` and `sentAt`, and an event `sent`.
 

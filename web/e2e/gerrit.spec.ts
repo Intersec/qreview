@@ -88,6 +88,33 @@ test('a remark on a version that Gerrit holds is staged for it, and counts as no
   await expect(page.getByRole('button', { name: 'Copy this change · 1' })).toBeEnabled();
 });
 
+test('a remark on the newer of two patch sets can go to Gerrit, on its column only', async ({
+  page,
+}) => {
+  // Gerrit holds the right column as the lines of patch set 2, whatever the
+  // left column is. It holds no left column but the parent.
+  // Patch set 1 is only on the server: fetch it before it can be a base.
+  await page.locator('#read-set').selectOption('1');
+  await expect(page.locator('#read-set option').nth(0)).not.toContainText('not fetched', {
+    timeout: 15000,
+  });
+  await page.locator('#read-set').selectOption('2');
+  await page.locator('#base-of').selectOption('ps:1');
+  await openFile(page, 'net.blk');
+
+  // The open box only: a card that another test left has its own For Gerrit.
+  const box = page.locator('form.talk-box');
+
+  await page.locator('td.gutter-comment[data-column="new"]').first().click();
+  await expect(box.getByLabel('For Gerrit')).toBeVisible();
+  await box.getByRole('button', { name: 'Cancel' }).click();
+  await expect(box).toHaveCount(0);
+
+  await page.locator('td.gutter-comment[data-column="old"]').first().click();
+  await expect(box.getByRole('textbox')).toBeVisible();
+  await expect(box.getByLabel('For Gerrit')).toHaveCount(0);
+});
+
 test.describe('the blame', () => {
   // The fake Gerrit holds the first commit of the history, which wrote every
   // line of net.blk but the one of the merge under the series.

@@ -4,7 +4,7 @@
 // through one context rather than through every component between them.
 
 import type { ComputedRef, InjectionKey, Ref } from 'vue';
-import type { Comment, PostedComment, SentState } from '@/api/types';
+import type { Comment, PostedComment, SentState, Side } from '@/api/types';
 
 export interface Threads {
   /// The replies of a remark, in the order they were written.
@@ -39,9 +39,9 @@ export interface Threads {
   setDone(id: string, done: boolean): Promise<void>;
   /// Stage a remark for Gerrit, or keep it here.
   setGerrit?(id: string, on: boolean): Promise<void>;
-  /// True when Gerrit holds the version the change carries now, so a remark
-  /// on it can go there.
-  onGerrit?: ComputedRef<boolean>;
+  /// The columns where a remark on the version the change carries now can
+  /// go to Gerrit. Empty when Gerrit does not hold that version.
+  gerritSides?: ComputedRef<Side[]>;
   /// The changes, and the files of the change on the screen, that hold a
   /// thread waiting for the reader.
   blockedChanges: ComputedRef<Set<string>>;
