@@ -264,18 +264,47 @@ test.describe('without credentials for Gerrit', () => {
     expect(draft.input.path).toBe('src/net.blk');
     expect(draft.input.message).toBe('Please name this function after what it does.');
 
-    // Until the agent reports it, the remark waits, with the agent.
+    // Until the agent reports it, the remark waits, with the agent, and a
+    // Send does not hand it a second time.
     const sent = card(page, 'Please name this function');
     await expect(sent.locator('.talk-tag-gerrit')).toHaveText('for Gerrit');
+    await expect(page.getByRole('button', { name: 'Agent sending · 1' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Send to Gerrit/ })).toHaveCount(0);
 
     server.agent(['sent', draft.id, '--draft', 'mcp-draft-1']);
 
     await expect(sent.locator('.talk-tag-gerrit')).toHaveText('draft on Gerrit');
     await expect(page.getByRole('button', { name: /^Send to Gerrit/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Agent sending/ })).toHaveCount(0);
     // qreview itself wrote nothing to Gerrit.
     expect(logged('curl.log')).not.toContain('request = "PUT"');
     // A remark reported already is refused.
     expect(() => server.agent(['sent', draft.id, '--draft', 'again'])).toThrow();
+  });
+
+  test('the reader hands a remark again only from the bar of the agent', async ({ page }) => {
+    await page.locator('td.gutter-comment[data-column="new"]').first().click();
+    await page.getByRole('textbox').first().fill('The agent missed this one.');
+    await page.locator('form.talk-box').getByLabel('For Gerrit').check();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+
+    const first = server.agentLater(['wait', '--agent', 'Claude']);
+    await expect(page.getByText('Agent connected')).toBeVisible();
+    await page.getByRole('button', { name: 'Send to Gerrit · 1' }).click();
+    await page.keyboard.press('Enter');
+    await first;
+
+    const again = server.agentLater(['wait', '--agent', 'Claude']);
+    await page.getByRole('button', { name: 'Agent sending · 1' }).click();
+    const dialog = page.getByRole('dialog', { name: 'The agent is sending' });
+    await expect(dialog).toContainText('The agent missed this one.');
+    await dialog.getByRole('button', { name: 'Send again' }).click();
+
+    const { events } = JSON.parse(await again) as {
+      events: { kind: string; outbox: { drafts: { input: { message: string } }[] } }[];
+    };
+    expect(events.map((e) => e.kind)).toEqual(['send']);
+    expect(events[0]!.outbox.drafts[0]!.input.message).toBe('The agent missed this one.');
   });
 
   test('a refusal that the agent reports keeps the remark staged, and says why', async ({

@@ -1093,16 +1093,22 @@ export const useReview = defineStore('review', () => {
     }
   }
 
-  /// Send the staged remarks to Gerrit as drafts. The remarks that Gerrit
-  /// refused stay staged, and the answer names them.
-  async function sendDrafts(scope: 'change' | 'series'): Promise<Sent | null> {
-    const key = scope === 'change' ? (changeKey.value ?? undefined) : undefined;
-    if (scope === 'change' && !key) {
-      return null;
-    }
+  /// Send these staged remarks to Gerrit as drafts, and no other: one
+  /// that the agent holds is not handed again unless the reader asks. The
+  /// remarks that Gerrit refused stay staged, and the answer names them.
+  ///
+  /// One request for every change, so the agent gets the whole Send in one
+  /// wait. `again`: the reader hands again what the agent holds.
+  async function sendDrafts(
+    remarks: { key: string; comment: Comment }[],
+    again = false,
+  ): Promise<Sent | null> {
     let out: Sent | null = null;
     await guard(async () => {
-      out = await api.sendDrafts(key);
+      out = await api.sendSeriesDrafts(
+        remarks.map((r) => r.comment.id),
+        again,
+      );
       // The new drafts first: a remark that turns sent before Gerrit's
       // list holds its id would show as deleted there.
       await readGerritThreads();
@@ -1201,6 +1207,9 @@ export const useReview = defineStore('review', () => {
             if (key) {
               await loadPosted(key, patchSet.value, against.value);
             }
+          } else if (batch.events.some((e) => e.kind === 'send')) {
+            // Only the state of Send moved: no draft is on Gerrit yet.
+            await readGerritStatus();
           }
           await held.settle(batch.events, batch.working);
         }
@@ -1215,7 +1224,8 @@ export const useReview = defineStore('review', () => {
   }
 
   /// An event after which the threads of Gerrit and the state of Send are
-  /// read again: the agent reported a draft, or fed what it read.
+  /// read again: the agent reported a draft, or fed what it read. A `send`
+  /// of another page moves the state of Send alone.
   function touchesGerrit(event: StoreEvent): boolean {
     return (
       event.kind === 'sendFailed' ||

@@ -38,7 +38,7 @@ import { useReview, type Remark } from './stores/review';
 import { THREADS } from './diff/threads';
 import { readable } from './diff/paths';
 import { any as anyDraft } from './diff/drafts';
-import { sendPath } from './send';
+import { sendPath, splitHanded } from './send';
 import { describe as describeTask } from './activity';
 import { show as showSignal, signalOf } from './favicon';
 import { applyTheme } from './colors';
@@ -183,11 +183,12 @@ async function sendFix() {
 
 /// The dialog of Send: the scope it sends, the remarks Gerrit refused at
 /// the last send, and whether one runs.
-const sending = ref<'change' | 'series' | null>(null);
+/// `handed`: the remarks the agent holds, to hand again if it missed them.
+const sending = ref<'change' | 'series' | 'handed' | null>(null);
 const sendFailed = ref(new Map<string, string>());
 const sendBusy = ref(false);
 
-function openSend(scope: 'change' | 'series') {
+function openSend(scope: 'change' | 'series' | 'handed') {
   sendFailed.value = new Map();
   sending.value = scope;
 }
@@ -198,7 +199,7 @@ async function sendToGerrit() {
     return;
   }
   sendBusy.value = true;
-  const out = await review.sendDrafts(scope);
+  const out = await review.sendDrafts(sendList.value, scope === 'handed');
   sendBusy.value = false;
   sendFailed.value = new Map((out?.failed ?? []).map((f) => [f.id, f.error]));
   // What left is gone from the list. What Gerrit refused stays, with why.
@@ -227,6 +228,19 @@ const sendHow = computed(() =>
 const handedPending = computed(
   () =>
     new Set((gerritStatus.value?.handed ?? []).filter((h) => h.error === null).map((h) => h.id)),
+);
+
+/// What Send hands out: not what the agent holds, which it is sending.
+const seriesSend = computed(() => splitHanded(stagedSeries.value, handedPending.value));
+const hereSend = computed(() => splitHanded(stagedHere.value, handedPending.value));
+
+/// The remarks the open dialog lists and sends.
+const sendList = computed(() =>
+  sending.value === 'handed'
+    ? seriesSend.value.withAgent
+    : sending.value === 'series'
+      ? seriesSend.value.toSend
+      : hereSend.value.toSend,
 );
 const sendErrors = computed(
   () =>
@@ -993,22 +1007,36 @@ onBeforeUnmount(() => {
           >Agent connected</span
         >
         <button
-          v-if="stagedHere.length > 0"
+          v-if="seriesSend.withAgent.length > 0"
+          type="button"
+          class="chip chip-gerrit agent-sending"
+          :title="
+            agent
+              ? 'The agent creates these drafts on Gerrit. Open to send them again if it missed them'
+              : 'The agent left before it reported these remarks'
+          "
+          @click="openSend('handed')"
+        >
+          {{ agent ? 'Agent sending' : 'Held by the agent'
+          }}<span class="count"> · {{ seriesSend.withAgent.length }}</span>
+        </button>
+        <button
+          v-if="hereSend.toSend.length > 0"
           type="button"
           class="chip chip-gerrit"
           :title="noSend ?? `Send the remarks for Gerrit of this change, as drafts${sendHow}`"
           @click="openSend('change')"
         >
-          Send to Gerrit<span class="count"> · {{ stagedHere.length }}</span>
+          Send to Gerrit<span class="count"> · {{ hereSend.toSend.length }}</span>
         </button>
         <button
-          v-if="stagedSeries.length > stagedHere.length"
+          v-if="seriesSend.toSend.length > hereSend.toSend.length"
           type="button"
           class="chip chip-gerrit"
           :title="noSend ?? `Send the remarks for Gerrit of every change, as drafts${sendHow}`"
           @click="openSend('series')"
         >
-          Send the series<span class="count"> · {{ stagedSeries.length }}</span>
+          Send the series<span class="count"> · {{ seriesSend.toSend.length }}</span>
         </button>
         <button
           v-if="compact"
@@ -1474,19 +1502,17 @@ onBeforeUnmount(() => {
 
     <SendDialog
       v-if="sending"
-      :series="sending === 'series'"
-      :staged="sending === 'series' ? stagedSeries : stagedHere"
+      :series="sending !== 'change'"
+      :again="sending === 'handed'"
+      :held="sending === 'change' ? hereSend.withAgent.length : seriesSend.withAgent.length"
+      :staged="sendList"
       :status="gerritStatus"
       :failed="sendErrors"
       :agent="agent"
       :handed="handedPending"
       :sending="sendBusy"
       :subject-of="subjectOf"
-      :unpushed="
-        review.unpushed([
-          ...new Set((sending === 'series' ? stagedSeries : stagedHere).map((t) => t.key)),
-        ])
-      "
+      :unpushed="review.unpushed([...new Set(sendList.map((t) => t.key))])"
       @send="sendToGerrit"
       @close="sending = null"
     />

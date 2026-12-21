@@ -48,6 +48,7 @@ function dialog(
   unpushed: string[] = [],
   agent = false,
   handed = new Set<string>(),
+  again = false,
 ) {
   return mount(SendDialog, {
     props: {
@@ -60,6 +61,7 @@ function dialog(
       unpushed,
       agent,
       handed,
+      again,
     },
     attachTo: document.body,
   });
@@ -128,6 +130,40 @@ describe('the dialog of Send', () => {
 
     press('Enter');
     expect(wrapper.emitted('send')).toHaveLength(1);
+  });
+
+  it('warns before it hands the remarks of the agent again', () => {
+    const anonymous: GerritStatus = { rest: 'anonymous', reason: null, base: null, fallback: true };
+    wrapper = dialog(anonymous, new Map(), [], true, new Set(['a']), true);
+    expect(wrapper.get('.panel-title').text()).toBe('The agent is sending');
+    expect(wrapper.text()).toContain('a second draft');
+    expect(wrapper.find('.send-path').exists()).toBe(false);
+
+    press('Enter');
+    expect(wrapper.emitted('send')).toHaveLength(1);
+  });
+
+  it('says when the agent that holds the remarks left', () => {
+    const anonymous: GerritStatus = { rest: 'anonymous', reason: null, base: null, fallback: true };
+    wrapper = dialog(anonymous, new Map(), [], false, new Set(['a']), true);
+    expect(wrapper.get('.panel-title').text()).toBe('Held by the agent');
+    expect(wrapper.text()).toContain('The agent left before it reported 1 remark');
+  });
+
+  it('says that the agent holds what an empty Send would send', () => {
+    wrapper = mount(SendDialog, {
+      props: {
+        series: true,
+        staged: [],
+        status: ok,
+        failed: new Map(),
+        sending: false,
+        subjectOf: () => undefined,
+        held: 3,
+      },
+      attachTo: document.body,
+    });
+    expect(wrapper.text()).toContain('The agent holds the 3 remarks of the series for Gerrit.');
   });
 
   it('keeps the reason when no agent listens', () => {

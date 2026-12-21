@@ -358,8 +358,10 @@ of its own, such as a Gerrit MCP server:
   drafts. Press Enter: qreview hands each remark to the agent, as a ready
   `CommentInput` of Gerrit. The agent creates each one as a draft with its
   tools, and runs `qreview sent` for it. The card then shows "draft on
-  Gerrit", as after a send over REST. If no agent listens, Send says why,
-  and sends nothing.
+  Gerrit", as after a send over REST. Until the agent reports them, the top
+  bar shows the remarks as **Agent sending**, and Send leaves them out. If
+  the agent missed them, open **Agent sending** and press Send again. If no
+  agent listens, Send says why, and sends nothing.
 - **Read.** An anonymous reader misses the threads of a private change, and
   your drafts. Ask the agent to read them: it runs `qreview feed` with the
   comments that its tools read, and they show as threads of Gerrit.
