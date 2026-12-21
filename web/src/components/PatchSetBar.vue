@@ -29,6 +29,38 @@ const baseSet = computed(() => {
   return Number.isFinite(number) ? props.sets.find((s) => s.number === number) : undefined;
 });
 
+/// Older follows Gerrit: the patch sets it knows go by their number. A
+/// version that it never saw is older than the commit under review, and
+/// newer than the patch sets before that commit. Neither the list, which
+/// puts the commit under review last, nor the dates, where an amend keeps
+/// the date of the author, can say it.
+function older(a: PatchSet, b: PatchSet): boolean {
+  if (a.gerritRef && b.gerritRef) {
+    return a.number < b.number;
+  }
+  if (!a.gerritRef && !b.gerritRef) {
+    return props.sets.indexOf(a) < props.sets.indexOf(b);
+  }
+  const reviewed = props.sets[props.sets.length - 1];
+  const pushed = a.gerritRef ? a : b;
+  const before = !reviewed.gerritRef || pushed.number < reviewed.number;
+  return pushed === a ? before : !before;
+}
+
+/// A version is read only against an older one. A pair that an older address
+/// names the other way stays listed, so the bar still says what is on the
+/// screen.
+const bases = computed(() =>
+  props.sets.filter(
+    (s) => target.value === undefined || older(s, target.value) || s === baseSet.value,
+  ),
+);
+const targets = computed(() =>
+  props.sets.filter(
+    (s) => baseSet.value === undefined || older(baseSet.value, s) || s === target.value,
+  ),
+);
+
 /// Two versions written on different parents. The diff paints apart the
 /// lines that the rebase brought, and the bar says what its colours mean.
 const rebased = computed(
@@ -70,8 +102,8 @@ const elsewhere = computed(() => {
   if (!shown || shown.posted) {
     return undefined;
   }
-  const older = props.sets.filter((s) => s.number < shown.number && hidden(s) !== null);
-  return older[older.length - 1];
+  const holding = props.sets.filter((s) => older(s, shown) && hidden(s) !== null);
+  return holding[holding.length - 1];
 });
 
 /// The threads of an older version that the version on the screen does not
@@ -85,14 +117,25 @@ function hidden(set: PatchSet): string | null {
 
 const showing = computed(() => elsewhere.value && props.against === `ps:${elsewhere.value.number}`);
 
-function pickBase(value: string) {
+function pickBase(select: HTMLSelectElement) {
+  const value = select.value;
+  const set = props.sets.find((s) => value === `ps:${s.number}`);
+  // A version that is not in this clone cannot be read on either side. The
+  // selector goes back to the version that is read: a fetch that fails
+  // renders nothing, and would leave the other name there.
+  if (set && !set.available) {
+    select.value = props.against ?? 'parent';
+    emit('fetch', set.number);
+    return;
+  }
   emit('open', reading.value, value === 'parent' ? undefined : value);
 }
 
-function pickTarget(value: string) {
-  const number = Number(value);
+function pickTarget(select: HTMLSelectElement) {
+  const number = Number(select.value);
   const set = props.sets.find((s) => s.number === number);
   if (set && !set.available) {
+    select.value = String(reading.value);
     emit('fetch', number);
     return;
   }
@@ -107,7 +150,7 @@ function pickTarget(value: string) {
       id="base-of"
       class="picker"
       :value="against ?? 'parent'"
-      @change="pickBase(($event.target as HTMLSelectElement).value)"
+      @change="pickBase($event.target as HTMLSelectElement)"
     >
       <option value="parent">{{ first }}</option>
       <option
@@ -118,11 +161,7 @@ function pickTarget(value: string) {
       >
         Base | parent {{ i + 1 }} | {{ parent.slice(0, 7) }}
       </option>
-      <option
-        v-for="set in sets.filter((s) => s.number !== reading)"
-        :key="`b${set.number}`"
-        :value="`ps:${set.number}`"
-      >
+      <option v-for="set in bases" :key="`b${set.number}`" :value="`ps:${set.number}`">
         {{ label(set) }}
       </option>
     </select>
@@ -134,9 +173,9 @@ function pickTarget(value: string) {
       id="read-set"
       class="picker"
       :value="String(reading)"
-      @change="pickTarget(($event.target as HTMLSelectElement).value)"
+      @change="pickTarget($event.target as HTMLSelectElement)"
     >
-      <option v-for="set in sets" :key="`t${set.number}`" :value="String(set.number)">
+      <option v-for="set in targets" :key="`t${set.number}`" :value="String(set.number)">
         {{ label(set) }}
       </option>
     </select>

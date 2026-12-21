@@ -40,7 +40,7 @@ address, and opens the browser.
 qreview                                          # the current series
 qreview af448g1                                  # one commit
 qreview af448g1..HEAD                            # a range
-qreview af448g1 --prev 4888eaa8 --prev 774faaa9  # with older patch sets
+qreview af448g1 --prev 4888eaa8 --prev 774faaa9  # with other versions
 qreview https://review.example.com/c/myproject/+/12321  # a change of Gerrit
 qreview export                                   # the comments, as Markdown
 qreview list                                     # what this repository holds
@@ -49,7 +49,7 @@ qreview list                                     # what this repository holds
 | Option | What it does |
 |---|---|
 | `--base <rev>` | Set the base of the series. It wins over every rule |
-| `--prev <sha>` | Treat a commit as an older patch set. Repeatable |
+| `--prev <sha>` | Add a commit as another version of its change. Repeatable. A version that Gerrit does not know is older than the commit under review, and newer than the patch sets before it |
 | `--no-gerrit` | Skip the Gerrit query |
 | `--no-worktree` | Leave out the changes that are not committed |
 | `--no-open` | Print the URL, open no browser |

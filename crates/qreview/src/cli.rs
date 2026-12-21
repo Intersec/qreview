@@ -16,7 +16,9 @@ pub struct Cli {
     #[arg(long, value_name = "REV")]
     pub base: Option<String>,
 
-    /// A commit to treat as an older patch set of a change. Repeatable.
+    /// A commit to add as another version of its change. Repeatable. A
+    /// version that Gerrit does not know is older than the commit under
+    /// review, and newer than the patch sets before it.
     #[arg(long = "prev", value_name = "SHA")]
     pub prev: Vec<String>,
 
