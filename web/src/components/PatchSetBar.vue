@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, ref } from 'vue';
 import type { GerritChange, PatchSet } from '@/api/types';
 import { remarkCount } from '@/remarks';
 
@@ -117,6 +117,26 @@ function hidden(set: PatchSet): string | null {
 
 const showing = computed(() => elsewhere.value && props.against === `ps:${elsewhere.value.number}`);
 
+/// The hash just copied, for a moment, so the click says it worked. Kept as
+/// a hash: the check must not stay on another version picked meanwhile.
+const copiedHash = ref<string | null>(null);
+const copied = computed(() => copiedHash.value === target.value?.commit);
+let copiedFor: ReturnType<typeof setTimeout> | undefined;
+onBeforeUnmount(() => clearTimeout(copiedFor));
+
+/// Copy the hash of the version on the right.
+async function copyHash(commit: string) {
+  try {
+    await navigator.clipboard.writeText(commit);
+  } catch {
+    // No clipboard outside a secure context. The title still shows the hash.
+    return;
+  }
+  copiedHash.value = commit;
+  clearTimeout(copiedFor);
+  copiedFor = setTimeout(() => (copiedHash.value = null), 1500);
+}
+
 function pickBase(select: HTMLSelectElement) {
   const value = select.value;
   const set = props.sets.find((s) => value === `ps:${s.number}`);
@@ -179,6 +199,18 @@ function pickTarget(select: HTMLSelectElement) {
         {{ label(set) }}
       </option>
     </select>
+    <button
+      v-if="target"
+      type="button"
+      class="copy-hash"
+      :title="copied ? 'Copied' : `Copy ${target.commit}`"
+      :aria-label="copied ? 'Copied' : 'Copy the commit hash'"
+      @click="copyHash(target.commit)"
+    >
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path :d="copied ? 'M3 8.5l3 3 7-7' : 'M5.5 5.5V2.5h8v8h-3M2.5 5.5h8v8h-8z'" />
+      </svg>
+    </button>
 
     <span v-if="rebased" class="rebased">
       These two versions sit on different bases. Lines

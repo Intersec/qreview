@@ -2,8 +2,9 @@
 //
 // What the patch set bar says about the Gerrit remarks of each version.
 
-import { mount } from '@vue/test-utils';
-import { describe, expect, it } from 'vitest';
+import { flushPromises, mount } from '@vue/test-utils';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { nextTick } from 'vue';
 import PatchSetBar from './PatchSetBar.vue';
 import type { GerritChange, PatchSet } from '@/api/types';
 
@@ -185,5 +186,54 @@ describe('the versions that can be picked', () => {
 
     expect((wrapper.find('#base-of').element as HTMLSelectElement).value).toBe('ps:3');
     expect((wrapper.find('#read-set').element as HTMLSelectElement).value).toBe('1');
+  });
+});
+
+describe('the hash of the version on the right', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('shows the copy button again, not "Copied", after a switch to another version', async () => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: vi.fn(async () => {}) },
+      configurable: true,
+    });
+    const wrapper = bar(undefined, 2);
+    await wrapper.get('button.copy-hash').trigger('click');
+    await flushPromises();
+    await wrapper.setProps({ current: 1 });
+
+    expect(wrapper.get('button.copy-hash').attributes('aria-label')).toBe('Copy the commit hash');
+  });
+
+  it('copies nothing without a clipboard, and still shows the hash in its tooltip', async () => {
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    const wrapper = bar(undefined, 1);
+    const button = wrapper.get('button.copy-hash');
+
+    await button.trigger('click');
+    await flushPromises();
+
+    expect(button.attributes('aria-label')).toBe('Copy the commit hash');
+    expect(button.attributes('title')).toBe(`Copy ${'1'.repeat(40)}`);
+  });
+
+  it('is copied by the button beside it, which says so for a moment', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const wrapper = bar(undefined, 1);
+    const button = wrapper.get('button.copy-hash');
+
+    await button.trigger('click');
+    await flushPromises();
+
+    expect(writeText).toHaveBeenCalledWith('1'.repeat(40));
+    expect(button.attributes('aria-label')).toBe('Copied');
+
+    vi.advanceTimersByTime(1500);
+    await nextTick();
+    expect(button.attributes('aria-label')).toBe('Copy the commit hash');
   });
 });

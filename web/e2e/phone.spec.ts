@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { card } from './act.ts';
+import { card, openChange } from './act.ts';
 import { GERRIT_THREADS } from './fixture.ts';
 import { start, type Running } from './server.ts';
 
@@ -182,3 +182,23 @@ test('the buttons of the top bar wait in a menu', async ({ page }) => {
   await expect(more).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Copy the series/ })).toBeVisible();
 });
+
+for (const layout of ['classic', 'gerrit-like'] as const) {
+  test(`the button that copies the hash fits a finger, in the ${layout} layout`, async ({
+    page,
+  }) => {
+    await serve(page, layout);
+    // The change on Gerrit has two versions, so its bar always shows.
+    if (layout === 'classic') {
+      await openInDrawer(page, /net: retry the read/, 'net.blk');
+    } else {
+      await openChange(page, /net: retry the read/);
+    }
+
+    const button = page.getByRole('button', { name: 'Copy the commit hash' });
+    await button.waitFor();
+    const box = (await button.boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  });
+}

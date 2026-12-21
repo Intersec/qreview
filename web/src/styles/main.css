@@ -1887,6 +1887,27 @@ a.change-id:hover {
 .patch-bar .arrow {
   color: var(--ink-quiet);
 }
+/* The hash of the version on the right, copied in one click. */
+.copy-hash {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border: 0;
+  background: none;
+  color: var(--ink-quiet);
+  cursor: pointer;
+}
+.copy-hash:hover {
+  color: var(--ink);
+}
+.copy-hash svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
 .rebased {
   color: var(--context-ink);
 }
@@ -2482,6 +2503,7 @@ button.version:hover {
   .action,
   .side-toggle,
   .picker,
+  .copy-hash,
   .mark-read,
   .link-button,
   .row-chevron,
