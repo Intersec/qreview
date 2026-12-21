@@ -996,14 +996,19 @@ export const useReview = defineStore('review', () => {
     await editComment(id, { gerrit: on ? {} : null });
   }
 
-  /// True when Gerrit holds the version the change carries now, read
-  /// against its parent. A remark goes to Gerrit on that patch set, and a
-  /// local version has none. Gerrit knows no other left column.
-  const onGerrit = computed(
-    () =>
-      against.value === undefined &&
-      patchSets.value.some((set) => set.commit === currentSha.value && set.gerritRef !== undefined),
-  );
+  /// The columns where a remark can go to Gerrit, on the patch set the
+  /// change carries now. A local version has none. The right column holds
+  /// the lines of that patch set whatever stands on the left, so it always
+  /// can. The left one only when it is the parent: Gerrit knows no other.
+  const gerritSides = computed((): Side[] => {
+    const held = patchSets.value.some(
+      (set) => set.commit === currentSha.value && set.gerritRef !== undefined,
+    );
+    if (!held) {
+      return [];
+    }
+    return against.value === undefined ? ['old', 'new'] : ['new'];
+  });
 
   /// The open threads of the current version that wait for the reader,
   /// change by change.
@@ -1427,7 +1432,7 @@ export const useReview = defineStore('review', () => {
     movedTo,
     stranded,
     readingOlder,
-    onGerrit,
+    gerritSides,
     currentSha,
     reading,
     posted,

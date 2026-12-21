@@ -99,13 +99,14 @@ const sent = computed(() => props.comment.gerrit?.state === 'sent');
 /// can be staged again.
 const gone = computed(() => sent.value && threads?.sentState?.(props.comment) === 'deleted');
 
-/// The For Gerrit box: on a remark that is not sent yet, on a version that
-/// Gerrit holds. A staged remark can always come back here.
+/// The For Gerrit box: on a remark that is not sent yet, in a column that
+/// Gerrit takes. A staged remark can always come back here.
 const stageable = computed(
   () =>
     threads?.setGerrit !== undefined &&
     (!sent.value || gone.value) &&
-    (props.comment.gerrit?.state === 'staged' || threads.onGerrit?.value === true),
+    (props.comment.gerrit?.state === 'staged' ||
+      (threads.gerritSides?.value ?? []).includes(props.comment.anchor?.side ?? 'new')),
 );
 
 /// The reply that a staged thread sends: its newest one. The reader often

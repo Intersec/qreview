@@ -260,7 +260,7 @@ provide(THREADS, {
   ask: review.askAgent,
   setDone: review.setDone,
   setGerrit: review.setGerrit,
-  onGerrit: computed(() => review.onGerrit),
+  gerritSides: computed(() => review.gerritSides),
   blockedChanges,
   blockedFiles,
   movedTo: review.movedTo,

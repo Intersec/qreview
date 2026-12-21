@@ -6,7 +6,7 @@
 import CommentBox from './CommentBox.vue';
 import CommentCard from './CommentCard.vue';
 import PostedCard from './PostedCard.vue';
-import type { Comment, PatchSet, PostedComment } from '@/api/types';
+import type { Comment, PatchSet, PostedComment, Side } from '@/api/types';
 
 defineProps<{
   comments: Comment[];
@@ -24,6 +24,8 @@ defineProps<{
   /// Where the browser keeps what is typed and not saved.
   draft: string;
   label: string;
+  /// The column of the place. Gerrit takes a remark only on some of them.
+  side: Side;
 }>();
 const emit = defineEmits<{
   save: [body: string, ask: boolean, gerrit: boolean];
@@ -49,6 +51,7 @@ const emit = defineEmits<{
     v-if="writing && !readOnly"
     :draft="draft"
     :label="label"
+    :side="side"
     askable
     remark
     @save="(body, ask, gerrit) => emit('save', body, ask, gerrit)"

@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import CommentCard from './CommentCard.vue';
 import { threadSlot, write } from '@/diff/drafts';
 import { FOLD_DONE, THREADS, type FoldDone, type Threads } from '@/diff/threads';
-import type { Comment } from '@/api/types';
+import type { Anchor, Comment, Side } from '@/api/types';
 
 function comment(id: string, extra: Partial<Comment> = {}): Comment {
   return {
@@ -37,11 +37,12 @@ function card(
   moved: Record<string, { id: string; commit: string }> = {},
   foldDone: Ref<FoldDone | null> = ref(null),
   answering: Ref<string | null> = ref(null),
-  onGerrit = false,
+  onGerrit: boolean | Side[] = false,
 ) {
+  const sides: Side[] = onGerrit === true ? ['old', 'new'] : onGerrit === false ? [] : onGerrit;
   const threads: Threads = {
     setGerrit: vi.fn(async () => {}),
-    onGerrit: computed(() => onGerrit),
+    gerritSides: computed(() => sides),
     repliesOf: () => replies,
     reply: vi.fn(async () => {}),
     ask: vi.fn(async () => {}),
@@ -337,7 +338,7 @@ describe('a remark for Gerrit', () => {
     id: null,
     sentAt: null,
   });
-  const gerritCard = (remark: Comment, onGerrit = true) =>
+  const gerritCard = (remark: Comment, onGerrit: boolean | Side[] = true) =>
     card(remark, [], false, {}, ref(null), ref(null), onGerrit);
   const boxes = (wrapper: ReturnType<typeof card>['wrapper']) =>
     wrapper.findAll('.talk-done-box').map((box) => box.text());
@@ -352,6 +353,29 @@ describe('a remark for Gerrit', () => {
 
   it('has no For Gerrit box on a version that Gerrit does not hold', () => {
     expect(boxes(gerritCard(comment('a'), false).wrapper)).toEqual(['Done']);
+  });
+
+  // Two patch sets: Gerrit takes the right column only.
+  const on = (side: Side): Anchor => ({
+    file: 'a.c',
+    side,
+    startLine: 3,
+    endLine: 3,
+    startChar: null,
+    endChar: null,
+    blob: null,
+    lineHash: null,
+    context: [],
+  });
+
+  it('has the For Gerrit box on the right column of two patch sets', () => {
+    const remark = comment('a', { anchor: on('new') });
+    expect(boxes(gerritCard(remark, ['new']).wrapper)).toEqual(['Done', 'For Gerrit']);
+  });
+
+  it('has no For Gerrit box on the left column of two patch sets', () => {
+    const remark = comment('a', { anchor: on('old') });
+    expect(boxes(gerritCard(remark, ['new']).wrapper)).toEqual(['Done']);
   });
 
   it('says it goes to Gerrit, and is no work to mark done', () => {
