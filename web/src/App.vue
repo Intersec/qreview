@@ -1189,6 +1189,7 @@ onBeforeUnmount(() => {
               @up="goUp"
             />
             <PatchSetBar
+              :always="change?.worktree === false"
               :sets="patchSets"
               :current="patchSet"
               :against="against"
@@ -1236,6 +1237,7 @@ onBeforeUnmount(() => {
                 />
               </div>
               <PatchSetBar
+                :always="change?.worktree === false"
                 :sets="patchSets"
                 :current="patchSet"
                 :against="against"

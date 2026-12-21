@@ -11,14 +11,23 @@ const props = defineProps<{
   /// The parents of the commit. Two or more mean a merge, and each one is
   /// a base the reader can pick, the way Gerrit offers them.
   parents: string[];
+  /// Show the bar even for a change of one version, where it has nothing to
+  /// pick but the hash to copy.
+  always?: boolean;
 }>();
 const emit = defineEmits<{ open: [ps: number | undefined, base?: string]; fetch: [ps: number] }>();
 
 const merge = computed(() => props.parents.length > 1);
 
 /// What the default base reads as. On a merge it is the auto-merge, which
-/// is the conflict resolution and nothing that was reviewed elsewhere.
-const first = computed(() => (merge.value ? 'Base | the auto-merge' : 'Base | its parent'));
+/// is the conflict resolution and nothing that was reviewed elsewhere. A
+/// root commit has no parent: the server reads it against the empty tree.
+const first = computed(() => {
+  if (merge.value) {
+    return 'Base | the auto-merge';
+  }
+  return props.parents.length === 0 ? 'Base | the empty tree' : 'Base | its parent';
+});
 
 const last = computed(() => props.sets[props.sets.length - 1]?.number);
 const reading = computed(() => props.current ?? last.value);
@@ -164,7 +173,7 @@ function pickTarget(select: HTMLSelectElement) {
 </script>
 
 <template>
-  <div v-if="sets.length > 1 || gerrit || merge" class="patch-bar">
+  <div v-if="sets.length > 1 || gerrit || merge || (always && sets.length > 0)" class="patch-bar">
     <label class="sr-only" for="base-of">Read against</label>
     <select
       id="base-of"

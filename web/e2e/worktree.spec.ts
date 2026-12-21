@@ -1,7 +1,9 @@
 // The work that is not committed, read as a change of the series.
 
+import { execFileSync } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 import { card, openChange, openFile } from './act.ts';
+import { build } from './fixture.ts';
 import { start, type Running } from './server.ts';
 
 let server: Running;
@@ -70,6 +72,41 @@ test('a remark on it is written and kept like any other', async ({ page }) => {
 test('the patch set bar stays away: there is one version', async ({ page }) => {
   await openChange(page, /Uncommitted changes/);
 
+  await expect(page.locator('.patch-bar')).toHaveCount(0);
+});
+
+test('the Gerrit-like layout shows no patch set bar either: there is no real hash to copy', async ({
+  page,
+}) => {
+  server.stop();
+  server = await start({ dirty: true, config: { ui: { layout: 'gerrit-like' } } });
+  await page.goto(server.url);
+  await openChange(page, /Uncommitted changes/);
+
+  await expect(page.locator('.change-page')).toBeVisible();
+  await expect(page.locator('.patch-bar')).toHaveCount(0);
+});
+
+test('the bar stays away once a refresh finds no change left', async ({ page }) => {
+  server.stop();
+  // The uncommitted changes are the whole series.
+  const fixture = build();
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: fixture.repo });
+  git('branch', 'upstream');
+  git('branch', '--set-upstream-to=upstream');
+  server = await start({
+    on: fixture,
+    dirty: true,
+    config: { ui: { layout: 'gerrit-like' } },
+  });
+  await page.goto(server.url);
+  await expect(page.locator('.work .file-row')).toHaveCount(2);
+  await expect(page.locator('.patch-bar')).toHaveCount(0);
+
+  git('reset', '--hard');
+  await page.getByRole('button', { name: 'Read the repository again' }).click();
+
+  await expect(page.locator('.work .file-row')).toHaveCount(0);
   await expect(page.locator('.patch-bar')).toHaveCount(0);
 });
 

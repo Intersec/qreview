@@ -275,8 +275,13 @@ Each patch set carries its commit hash, its parent, its author date, and its
 origin. The interface can diff any patch set against its own parent (the
 default, the Gerrit behavior) or against an older patch set. The base
 selector offers only the versions older than the one read, and the other
-selector only the versions newer than a patch set on the left. A button
-beside the version on the right copies its hash.
+selector only the versions newer than the patch set on the left, when one is
+there. Older follows Gerrit: a patch set that Gerrit knows goes by its
+number. A version that Gerrit never saw is older than the commit under
+review, and newer than the patch sets before that commit. A button beside
+the version on the right copies its hash. In the Gerrit-like layout the bar
+shows even for a commit of one version, for that button. The uncommitted
+changes have no bar: their hash names nothing.
 
 Two patch sets on two bases differ by the work of the change and by what the
 rebase brought. qreview marks the second the way Gerrit does:

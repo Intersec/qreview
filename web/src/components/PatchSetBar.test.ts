@@ -237,3 +237,29 @@ describe('the hash of the version on the right', () => {
     expect(button.attributes('aria-label')).toBe('Copy the commit hash');
   });
 });
+
+describe('a change with one version', () => {
+  const one = (always: boolean) =>
+    mount(PatchSetBar, {
+      props: {
+        sets: [set(1)],
+        current: undefined,
+        against: undefined,
+        gerrit: null,
+        parents: [],
+        always,
+      },
+    });
+
+  it('compares a root commit against the empty tree, not a parent', () => {
+    expect(one(true).find('#base-of option').text()).toBe('Base | the empty tree');
+  });
+
+  it('shows the bar when asked, so the hash can be copied', () => {
+    expect(one(true).find('button.copy-hash').exists()).toBe(true);
+  });
+
+  it('shows no bar otherwise: there is nothing to pick', () => {
+    expect(one(false).find('.patch-bar').exists()).toBe(false);
+  });
+});

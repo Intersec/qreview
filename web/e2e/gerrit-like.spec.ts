@@ -203,6 +203,23 @@ test.describe('in the Gerrit-like layout', () => {
   });
 });
 
+test('a change with one version still shows the patch set bar, to copy its hash', async ({
+  page,
+}) => {
+  server = await start({ config: { ui: { layout: 'gerrit-like' } } });
+  await page.goto(server.url);
+  await openChange(page, /long: touch two places far apart/);
+
+  const bar = page.locator('.patch-bar');
+  await expect(bar.locator('#read-set option')).toHaveCount(1);
+  await expect(bar.getByRole('button', { name: 'Copy the commit hash' })).toBeVisible();
+
+  // The page of a file has a bar of its own.
+  await page.locator('.file-row', { hasText: 'long.c' }).locator('.file-link').click();
+  await expect(page.locator('.file-head-bar')).toBeVisible();
+  await expect(bar.getByRole('button', { name: 'Copy the commit hash' })).toBeVisible();
+});
+
 test('the layout is picked in the preferences, and kept', async ({ page }) => {
   server = await start();
   await page.goto(server.url);
