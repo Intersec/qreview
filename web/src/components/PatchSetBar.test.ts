@@ -238,19 +238,15 @@ describe('the hash of the version on the right', () => {
   });
 });
 
-describe('a change with one version', () => {
-  const one = (always: boolean) =>
-    mount(PatchSetBar, {
-      props: {
-        sets: [set(1)],
-        current: undefined,
-        against: undefined,
-        gerrit: null,
-        parents: [],
-        always,
-      },
-    });
+/// A change of one version, with nothing on Gerrit.
+function one(always: boolean, parents: string[] = []) {
+  const sets = [set(1)];
+  return mount(PatchSetBar, {
+    props: { sets, current: undefined, against: undefined, gerrit: null, parents, always },
+  });
+}
 
+describe('a change with one version', () => {
   it('compares a root commit against the empty tree, not a parent', () => {
     expect(one(true).find('#base-of option').text()).toBe('Base | the empty tree');
   });
@@ -261,5 +257,20 @@ describe('a change with one version', () => {
 
   it('shows no bar otherwise: there is nothing to pick', () => {
     expect(one(false).find('.patch-bar').exists()).toBe(false);
+  });
+});
+
+describe('the bases of a commit', () => {
+  const bases = (parents: string[]) =>
+    one(true, parents)
+      .findAll('#base-of option')
+      .map((option) => option.attributes('value'));
+
+  it('offers its parent only once when it has one parent, not again as parent 1', () => {
+    expect(bases(['a'.repeat(40)])).toEqual(['parent']);
+  });
+
+  it('offers each parent of a merge beside the auto-merge', () => {
+    expect(bases(['a'.repeat(40), 'b'.repeat(40)])).toEqual(['parent', 'parent1', 'parent2']);
   });
 });

@@ -399,10 +399,14 @@ export const useReview = defineStore('review', () => {
       await openChange(at.change, at.file);
     }
 
+    // Parent 1 of a commit with one parent is the default base, which the
+    // selector lists once. An address written before can still name it.
+    const base = at.base === 'parent1' && !onMerge.value ? undefined : at.base;
+
     // The file is opened with its version. The version on the screen may
     // not hold it: one version can add or drop a file that another has.
-    if (at.ps !== patchSet.value || at.base !== against.value) {
-      await openPatchSet(at.ps, at.base, at.file);
+    if (at.ps !== patchSet.value || base !== against.value) {
+      await openPatchSet(at.ps, base, at.file);
     } else if (!other && at.file && at.file !== filePath.value) {
       await openFile(at.file);
     }

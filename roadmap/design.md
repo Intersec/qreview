@@ -387,6 +387,9 @@ selector, beside the patch sets, the way Gerrit puts them there:
 | Parent 1 | Everything the merge brought in from the other side |
 | Parent 2 | The same, from the other direction |
 
+A commit with one parent has one base, its parent. Its parent 1 would be the
+same commit, so the selector does not list it.
+
 A **merge list** tab lists the commits that the merge brings in,
 `git log --oneline <parent1>..<parent2>`. It is a list, not a review surface.
 

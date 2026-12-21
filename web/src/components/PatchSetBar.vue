@@ -182,8 +182,10 @@ function pickTarget(select: HTMLSelectElement) {
       @change="pickBase($event.target as HTMLSelectElement)"
     >
       <option value="parent">{{ first }}</option>
+      <!-- A merge reads against each of its parents too. A commit with one
+           parent has nothing more: its parent 1 is the base above. -->
       <option
-        v-for="(parent, i) in parents"
+        v-for="(parent, i) in merge ? parents : []"
         :key="parent"
         :value="`parent${i + 1}`"
         :title="parent"
