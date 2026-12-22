@@ -136,6 +136,10 @@ const HUNG_UP_FOR: Duration = Duration::from_secs(5);
 /// is not leaving.
 const ANSWERS_FOR: Duration = Duration::from_secs(10 * 60);
 
+/// How long a Send keeps the agent present while it creates the drafts with
+/// its own tools: one call per draft, so a long Send is not leaving.
+const SENDS_FOR: Duration = Duration::from_secs(10 * 60);
+
 /// How long a fix counts as under way with no word of the agent. A fix
 /// takes minutes with no wait open; past this, the agent is taken for gone.
 const WORKS_FOR: Duration = Duration::from_secs(30 * 60);
@@ -190,6 +194,8 @@ struct Listening {
     answering: Option<std::time::Instant>,
     /// The change and the thread of that question.
     answer_to: (String, String),
+    /// When the reader handed a Send to the agent, while it listened.
+    sending: Option<std::time::Instant>,
     /// An agent waited once on this server.
     seen: bool,
     /// The name that the agent gave in its wait, for the drafts of Gerrit.
@@ -265,6 +271,7 @@ impl Events {
             agent.seen = true;
             agent.fixing = None;
             agent.answering = None;
+            agent.sending = None;
             (std::mem::take(&mut agent.wrote), arrived)
         };
         if ended {
@@ -330,7 +337,7 @@ impl Events {
     /// only the grace of its last wait keeps it.
     fn agent_gone_in(&self) -> Option<Duration> {
         let agent = self.agent.lock().expect("the agent state is poisoned");
-        if agent.open > 0 || answering(&agent) || working(&agent) {
+        if agent.open > 0 || answering(&agent) || sending(&agent) || working(&agent) {
             return None;
         }
         let ended = agent.ended?;
@@ -375,6 +382,12 @@ impl Events {
     /// One `send` per change, seen at once: a wait wakes on the first event,
     /// and must find the whole Send there.
     pub fn push_sends(&self, keys: &[String]) {
+        {
+            let mut agent = self.agent.lock().expect("the agent state is poisoned");
+            if listens(&agent) {
+                agent.sending = Some(std::time::Instant::now());
+            }
+        }
         {
             let mut log = self.log.lock().expect("the event log is poisoned");
             for key in keys {
@@ -532,11 +545,16 @@ fn listens(agent: &Listening) -> bool {
     agent.open > 0
         || agent.ended.is_some_and(|at| at.elapsed() < agent.grace)
         || answering(agent)
+        || sending(agent)
         || working(agent)
 }
 
 fn answering(agent: &Listening) -> bool {
     agent.answering.is_some_and(|at| at.elapsed() < ANSWERS_FOR)
+}
+
+fn sending(agent: &Listening) -> bool {
+    agent.sending.is_some_and(|at| at.elapsed() < SENDS_FOR)
 }
 
 fn working(agent: &Listening) -> bool {
@@ -665,6 +683,24 @@ mod tests {
         events.agent.lock().unwrap().ended =
             Some(std::time::Instant::now() - LISTENS_FOR - Duration::from_secs(1));
         assert!(!events.agent_listens());
+    }
+
+    #[test]
+    fn an_agent_that_got_a_send_listens_while_it_creates_the_drafts() {
+        let past_grace = || Some(std::time::Instant::now() - LISTENS_FOR - Duration::from_secs(1));
+        let events = Events::default();
+        let mut waiting = events.agent_waits();
+        events.push_sends(&["k1".to_owned()]);
+        waiting.answered();
+        drop(waiting);
+
+        // Ten drafts through an MCP server take longer than the grace.
+        events.agent.lock().unwrap().ended = past_grace();
+        assert!(events.agent_listens(), "it creates the drafts on Gerrit");
+
+        drop(events.agent_waits());
+        events.agent.lock().unwrap().ended = past_grace();
+        assert!(!events.agent_listens(), "its next wait ended the send");
     }
 
     #[test]

@@ -1991,12 +1991,19 @@ impl Session {
             }
         }
         // Still handed if the store fails: the agent can report it again.
-        comments::mark_sent(&self.store, key, &[(id.to_owned(), draft.clone())])
+        let marked = comments::mark_sent(&self.store, key, &[(id.to_owned(), draft.clone())])
             .map_err(|error| Unsent::Store(error.context(format!("cannot mark {id} sent"))))?;
         self.handed
             .lock()
             .expect("the handed remarks are poisoned")
             .remove(id);
+        if marked.is_empty() {
+            // Taken back or sent over REST while the agent reported it.
+            return Err(Unsent::NotHanded(format!(
+                "{id} was taken back or sent another way while you reported it: the \
+                 draft you created stays on Gerrit"
+            )));
+        }
         if let Some(change) = self.gerrit_change(key).await {
             if let Some(draft) = draft
                 && let Some(fed) = self.fed.lock().await.get_mut(&change.number)
