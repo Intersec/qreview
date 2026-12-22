@@ -326,6 +326,8 @@ function write(at: Place | null, how: 'push' | 'replace') {
 function onPop() {
   const at = parse(location.hash);
   if (at) {
+    // A move that still loads is no longer the newest one.
+    moves += 1;
     void review.openPlace(at);
   }
 }
@@ -393,8 +395,23 @@ async function goToComment(key: string, remark: Target) {
   // In the Gerrit-like layout a remark opens on the page of its file, as a
   // comment of Gerrit opens its diff page.
   const page = gerritLike.value && Boolean(anchor?.file);
+  const from = { page: fileView.value, file: filePath.value };
+  // The number that goTo gives this jump below.
+  const mine = moves + 1;
   drawer.value = false;
-  const move = review.openRemark(key, remark);
+  const move = review.openRemark(key, remark).then((found) => {
+    // The setting on whitespace can hide the file. The reader then stays on
+    // the change page, unless they made another move since. A switch of
+    // version may have opened the first file for the page.
+    if (page && !found && mine === moves && !(from.page && filePath.value !== null)) {
+      if (filePath.value !== from.file) {
+        filePath.value = null;
+        diff.value = null;
+      }
+      fileView.value = false;
+    }
+    return found;
+  });
   if (page) {
     fileView.value = true;
   }

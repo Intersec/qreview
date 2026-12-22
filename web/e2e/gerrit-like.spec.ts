@@ -264,3 +264,38 @@ test.describe('the Comments tab, over REST', () => {
     await expect(tab.locator('.comment-row.is-resolved')).toContainText('Rename this function.');
   });
 });
+
+test('a remark on a file that Ignore whitespace hides leaves the reader on the change page', async ({
+  page,
+}) => {
+  server = await start({
+    config: { ui: { layout: 'gerrit-like' }, diff: { ignoreWhitespace: 'all' } },
+  });
+  await page.goto(server.url);
+
+  // Write the remark past the page, which does not list the file.
+  type Session = { series: { changes: { key: string; subject: string }[] } };
+  const session = await page.request.get(new URL('/api/session', server.url).href);
+  const { series } = (await session.json()) as Session;
+  const { key } = series.changes.find((change) => change.subject.startsWith('long:'))!;
+  const answer = await page.request.post(new URL(`/api/changes/${key}/comments`, server.url).href, {
+    data: {
+      scope: 'line',
+      file: 'src/spacing.c',
+      side: 'new',
+      startLine: 2,
+      endLine: 2,
+      body: 'On the spaces.',
+    },
+  });
+  expect(answer.ok()).toBe(true);
+  await page.reload();
+  await openChange(page, /long: touch two places far apart/);
+
+  await page.getByRole('tab', { name: /^Comments/ }).click();
+  await page.locator('.comment-row', { hasText: 'On the spaces.' }).click();
+
+  await expect(page.locator('p.error')).toContainText('is not in the list of files');
+  await expect(page.locator('.change-page')).toBeVisible();
+  await expect(page.locator('.file-head-bar')).toHaveCount(0);
+});

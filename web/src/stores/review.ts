@@ -354,6 +354,16 @@ export const useReview = defineStore('review', () => {
     }
   }
 
+  /// The moves that replace the file list now. Not every guard: a fetch from
+  /// Gerrit can take long, and it does not touch the list.
+  let moving: Promise<unknown> = Promise.resolve();
+
+  async function move(work: () => Promise<void>) {
+    const done = guard(work);
+    moving = Promise.allSettled([moving, done]);
+    await done;
+  }
+
   /// Read the session, then open where the reader asked to be.
   ///
   /// `at` comes from the URL. A change it names that the series does not
@@ -431,7 +441,7 @@ export const useReview = defineStore('review', () => {
   /// `prefer` names the file to open when the change has it. A refresh uses
   /// it to leave the reader on the file that was on the screen.
   async function openChange(key: string, prefer?: string) {
-    await guard(async () => {
+    await move(async () => {
       changeKey.value = key;
       // Another change opens on its change page, as on Gerrit.
       fileView.value = false;
@@ -585,16 +595,23 @@ export const useReview = defineStore('review', () => {
     const was = filePath.value;
     const wanted = prefer ?? was;
 
-    await guard(async () => {
+    await move(async () => {
       patchSet.value = number;
       against.value = base;
-      review.value = await api.comments(key, number, base);
-      void loadPosted(key, number, base);
-      files.value = await track(filesLoading, api.files(key, number, base));
+      // Counted from the start: until the new list lands, the one on the
+      // screen belongs to the version before.
+      const readList = async () => {
+        review.value = await api.comments(key, number, base);
+        void loadPosted(key, number, base);
+        return api.files(key, number, base, ignoreWs.value);
+      };
+      files.value = await track(filesLoading, readList());
 
       const stays = files.value.find((f) => f.path === wanted && readable(f));
       const first = stays ?? files.value.find((f) => readable(f));
-      const read = first ? await track(diffLoading, api.diff(key, first.path, number, base)) : null;
+      const read = first
+        ? await track(diffLoading, api.diff(key, first.path, number, base, ignoreWs.value))
+        : null;
 
       // The reader can open a file while this is in flight. That choice is
       // newer than this one, so it wins.
@@ -847,13 +864,33 @@ export const useReview = defineStore('review', () => {
   /// whether the file of the remark is on the screen.
   async function openRemark(key: string, remark: Remark): Promise<boolean> {
     const file = remark.anchor?.file || undefined;
+    // What the jump before said is no answer to this one.
+    error.value = null;
     if (key !== changeKey.value) {
       await openChange(key, file);
+      // The reader can open another change while this one loads.
+      if (key !== changeKey.value) {
+        return false;
+      }
+    } else if (filesLoading.value > 0) {
+      // A double-click, or a click while the change opens: the list on the
+      // screen can be the one of the change or the version before.
+      await moving;
+      if (key !== changeKey.value) {
+        return false;
+      }
     }
     const listed = (path: string) => files.value.some((f) => f.path === path);
 
     if (!shows(remark) || (file !== undefined && !listed(file))) {
       await patchSetsRead;
+      // An earlier jump that waited here too has just switched the version.
+      if (filesLoading.value > 0) {
+        await moving;
+      }
+      if (key !== changeKey.value) {
+        return false;
+      }
       const sets = patchSets.value;
       const own = sets.find((set) => set.commit === remark.commit);
       const number = own === sets[sets.length - 1] ? undefined : own?.number;
@@ -863,6 +900,13 @@ export const useReview = defineStore('review', () => {
     }
     if (file !== undefined && file !== filePath.value && listed(file)) {
       await openFile(file);
+    }
+    // The setting can leave the file out of the list. The file then does not
+    // open, and the reader learns why. A change opened since then has a list
+    // of its own.
+    const hidden = file !== undefined && ignoreWs.value !== 'none' && !listed(file);
+    if (hidden && key === changeKey.value && !error.value) {
+      error.value = `${file} is not in the list of files. "Ignore whitespace" in the preferences hides a file that changes only whitespace.`;
     }
     return file !== undefined && filePath.value === file;
   }
@@ -1265,7 +1309,7 @@ export const useReview = defineStore('review', () => {
 
   /// Write what the panel changed, and read the file again as it landed.
   async function savePrefs(patch: object) {
-    await guard(async () => {
+    await move(async () => {
       config.value = await api.saveConfig(patch);
 
       // Only a setting the server reads is worth reading the diff again for.

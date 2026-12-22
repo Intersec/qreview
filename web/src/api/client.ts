@@ -105,7 +105,7 @@ export const api = {
       body: JSON.stringify({ count }),
     }),
 
-  files: (key: string, ps?: number, base?: string, ignoreWs: IgnoreWs = 'none') =>
+  files: (key: string, ps: number | undefined, base: string | undefined, ignoreWs: IgnoreWs) =>
     call<FileEntry[]>(
       `/api/changes/${encodeURIComponent(key)}/files${query({
         ps: num(ps),
@@ -114,7 +114,13 @@ export const api = {
       })}`,
     ),
 
-  diff: (key: string, file: string, ps?: number, base?: string, ignoreWs: IgnoreWs = 'none') =>
+  diff: (
+    key: string,
+    file: string,
+    ps: number | undefined,
+    base: string | undefined,
+    ignoreWs: IgnoreWs,
+  ) =>
     call<FileDiff>(
       `/api/changes/${encodeURIComponent(key)}/diff${query({
         file,
@@ -129,9 +135,9 @@ export const api = {
   blame: (
     key: string,
     file: string,
-    ps?: number,
-    base?: string,
-    ignoreWs: IgnoreWs = 'none',
+    ps: number | undefined,
+    base: string | undefined,
+    ignoreWs: IgnoreWs,
     part?: 'recent',
   ) =>
     call<Blame>(
@@ -162,7 +168,13 @@ export const api = {
       })}`,
     ),
 
-  rendered: (key: string, file: string, ps?: number, base?: string, ignoreWs: IgnoreWs = 'none') =>
+  rendered: (
+    key: string,
+    file: string,
+    ps: number | undefined,
+    base: string | undefined,
+    ignoreWs: IgnoreWs,
+  ) =>
     call<Rendered>(
       `/api/changes/${encodeURIComponent(key)}/rendered${query({
         file,
