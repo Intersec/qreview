@@ -77,6 +77,21 @@ pub fn parse(answer: &Value) -> Vec<RestComment> {
     out
 }
 
+/// The comments that an agent read on Gerrit with tools of its own: the map
+/// of `GET …/comments`, or a list of comments that each name their `path`.
+/// Answers in the order of the dates.
+pub fn parse_any(answer: &Value) -> Vec<RestComment> {
+    let Some(list) = answer.as_array() else {
+        return parse(answer);
+    };
+    let mut out: Vec<RestComment> = list
+        .iter()
+        .filter_map(|comment| serde_json::from_value(comment.clone()).ok())
+        .collect();
+    out.sort_by(|a, b| a.updated.cmp(&b.updated));
+    out
+}
+
 /// The comment that opens the thread of each comment, by id.
 ///
 /// A comment that answers a comment Gerrit did not give, deleted or a
@@ -135,6 +150,28 @@ mod tests {
         );
         let text = std::fs::read_to_string(path).unwrap();
         parse(&serde_json::from_str(&text).unwrap())
+    }
+
+    #[test]
+    fn an_agent_feeds_the_map_of_gerrit_or_a_list_that_names_each_path() {
+        let map = serde_json::json!({
+            "src/a.c": [{ "id": "b", "line": 2, "updated": "2" }],
+            "src/b.c": [{ "id": "a", "line": 1, "updated": "1" }],
+        });
+        let list = serde_json::json!([
+            { "path": "src/a.c", "id": "b", "line": 2, "updated": "2" },
+            { "path": "src/b.c", "id": "a", "line": 1, "updated": "1" },
+            { "unknown": "shape" },
+        ]);
+
+        for found in [parse_any(&map), parse_any(&list)] {
+            let read: Vec<(&str, &str)> = found
+                .iter()
+                .map(|c| (c.id.as_str(), c.path.as_str()))
+                .collect();
+            assert_eq!(read, [("a", "src/b.c"), ("b", "src/a.c")]);
+        }
+        assert!(parse_any(&serde_json::json!("nothing")).is_empty());
     }
 
     #[test]

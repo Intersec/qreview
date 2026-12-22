@@ -4,10 +4,12 @@
 // Gerrit. See section 5.8 of the design.
 //
 // A dialog, as for Fix: the list says exactly what leaves this tool, and
-// nothing leaves without Enter.
+// nothing leaves without Enter. It says which way the drafts go: over REST,
+// or through the agent when the run has no credentials (section 6.10).
 
 import { computed, onBeforeUnmount, onMounted } from 'vue';
 import type { Comment, GerritStatus } from '@/api/types';
+import { sendPath } from '@/send';
 
 type Remark = { key: string; comment: Comment };
 
@@ -26,11 +28,21 @@ const props = defineProps<{
   subjectOf: (key: string) => string | undefined;
   /// The changes whose current version Gerrit does not hold yet.
   unpushed?: string[];
+  /// An agent listens.
+  agent?: boolean;
+  /// The remarks handed to the agent that it has not reported yet.
+  handed?: Set<string>;
+  /// The remarks are those the agent holds: Send hands them again.
+  again?: boolean;
+  /// How many remarks of the scope the agent holds, left out of `staged`.
+  held?: number;
 }>();
 const emit = defineEmits<{ send: []; close: [] }>();
 
 const what = computed(() => (props.series ? 'the series' : 'this change'));
-const allowed = computed(() => props.status?.rest === 'ok');
+const path = computed(() => sendPath(props.status, props.agent ?? false));
+const allowed = computed(() => path.value !== 'none');
+const heldTitle = computed(() => (props.agent ? 'The agent is sending' : 'Held by the agent'));
 
 function place(comment: Comment): string {
   const anchor = comment.anchor;
@@ -89,11 +101,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true));
       class="panel fix-panel"
       role="dialog"
       aria-modal="true"
-      :aria-label="`Send ${what} to Gerrit`"
+      :aria-label="again ? heldTitle : `Send ${what} to Gerrit`"
     >
       <template v-if="staged.length === 0">
         <h2 class="panel-title">Nothing to send</h2>
-        <p class="fix-note">
+        <p v-if="held" class="fix-note">
+          The agent holds the {{ held === 1 ? 'remark' : `${held} remarks` }} of {{ what }} for
+          Gerrit.
+        </p>
+        <p v-else class="fix-note">
           {{ series ? 'The series has' : 'This change has' }} no remark for Gerrit.
         </p>
         <p class="fix-keys clean-keys">
@@ -102,11 +118,33 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true));
         </p>
       </template>
       <template v-else>
-        <h2 class="panel-title">Send {{ what }} to Gerrit</h2>
-        <p class="fix-note">
-          {{ staged.length }}
-          {{ staged.length === 1 ? 'remark becomes a draft' : 'remarks become drafts' }}
-          on Gerrit. Only you see a draft until you publish it there.
+        <template v-if="again">
+          <h2 class="panel-title">{{ heldTitle }}</h2>
+          <p v-if="!agent" class="fix-note">
+            The agent left before it reported {{ staged.length }}
+            {{ staged.length === 1 ? 'remark' : 'remarks' }}. They stay staged: send them again when
+            an agent listens.
+          </p>
+          <p v-else class="fix-note">
+            The agent holds {{ staged.length }} {{ staged.length === 1 ? 'remark' : 'remarks' }} and
+            creates the drafts on Gerrit. Each one shows as sent when the agent reports it. Send
+            again only if the agent missed them: it may create a second draft of each.
+          </p>
+        </template>
+        <template v-else>
+          <h2 class="panel-title">Send {{ what }} to Gerrit</h2>
+          <p class="fix-note">
+            {{ staged.length }}
+            {{ staged.length === 1 ? 'remark becomes a draft' : 'remarks become drafts' }}
+            on Gerrit. Only you see a draft until you publish it there.
+          </p>
+          <p v-if="path === 'agent'" class="fix-note send-path">
+            qreview has no credentials for Gerrit, so the agent creates the drafts with its own
+            Gerrit tools. Each remark shows as sent when the agent reports it.
+          </p>
+        </template>
+        <p v-if="path === 'rest'" class="fix-note send-path">
+          Sent over the REST API of Gerrit, under your account.
         </p>
         <ul class="fix-list">
           <template v-for="group in groups" :key="group.key">
@@ -115,6 +153,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true));
               <code>{{ place(remark.comment) }}</code>
               <span v-if="remark.comment.parent" class="send-set">reply</span>
               <span class="send-set">patch set {{ remark.comment.gerrit?.patchSet }}</span>
+              <span
+                v-if="handed?.has(remark.comment.id)"
+                class="send-set"
+                title="Handed to the agent, which has not reported it yet"
+                >with the agent</span
+              >
               {{ firstLine(remark.comment) }}
               <p v-if="failed.has(remark.comment.id)" class="send-failed" role="alert">
                 {{ failed.get(remark.comment.id) }}
@@ -137,11 +181,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true));
         <!-- Buttons as well as keys: a phone has no Enter to press. -->
         <p v-else-if="allowed" class="fix-keys clean-keys">
           <button type="button" class="action" @click="confirm">
-            {{ unpushed?.length ? 'Send anyway' : 'Send' }}
+            {{ again ? 'Send again' : unpushed?.length ? 'Send anyway' : 'Send' }}
           </button>
           <button type="button" class="action" @click="emit('close')">Cancel</button>
           <span class="clean-hint">
-            <kbd>Enter</kbd> {{ unpushed?.length ? 'sends anyway' : 'sends' }} ·
+            <kbd>Enter</kbd>
+            {{ again ? 'sends again' : unpushed?.length ? 'sends anyway' : 'sends' }} ·
             <kbd>Esc</kbd> closes
           </span>
         </p>

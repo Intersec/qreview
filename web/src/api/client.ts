@@ -295,13 +295,14 @@ export const api = {
   trace: (after: number) => call<TraceLines>(`/api/trace?after=${after}`),
   gerritThreads: () => call<ChangeThreads[]>('/api/gerrit/threads'),
 
-  /// Send the staged remarks of a change to Gerrit as drafts, or of the
-  /// whole series with no key.
-  sendDrafts: (key?: string) =>
-    call<Sent>(
-      key ? `/api/changes/${encodeURIComponent(key)}/gerrit/send` : '/api/series/gerrit/send',
-      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
-    ),
+  /// Send these staged remarks of the series to Gerrit as drafts, in one
+  /// request. `again` hands again those that the agent holds.
+  sendSeriesDrafts: (ids: string[], again: boolean) =>
+    call<Sent>('/api/series/gerrit/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids, again }),
+    }),
 
   clean: (key: string) =>
     call<{ deleted: number }>(`/api/changes/${encodeURIComponent(key)}/clean`, {

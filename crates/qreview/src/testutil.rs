@@ -188,6 +188,30 @@ impl Repo {
         self.git(&["rev-parse", rev]).await
     }
 
+    /// The change `id` as Gerrit holds it, as `number`, with `rev` as its
+    /// patch set 1.
+    pub async fn on_gerrit(&self, id: &str, number: u64, rev: &str) -> crate::gerrit::Change {
+        crate::gerrit::Change {
+            project: "myproject".to_owned(),
+            branch: "main".to_owned(),
+            id: id.to_owned(),
+            number,
+            subject: String::new(),
+            url: format!("https://review.example.com/c/myproject/+/{number}"),
+            status: "NEW".to_owned(),
+            topic: String::new(),
+            owner: crate::gerrit::Person::default(),
+            patch_sets: vec![crate::gerrit::PatchSet {
+                number: 1,
+                revision: self.sha(rev).await,
+                git_ref: format!("refs/changes/{:02}/{number}/1", number % 100),
+                created_on: 0,
+                kind: "REWORK".to_owned(),
+                comments: Vec::new(),
+            }],
+        }
+    }
+
     /// Add one commit to the repository as it stands.
     pub async fn add(&self, spec: &Commit) -> String {
         if let Some(branch) = &spec.branch

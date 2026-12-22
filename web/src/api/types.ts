@@ -278,12 +278,27 @@ export interface GerritStatus {
   /// Why it does not allow more, for the reader.
   reason: string | null;
   base: string | null;
+  /// An agent that listens sends in place of REST.
+  fallback?: boolean;
+  /// The remarks handed to the agent that it has not reported, or that
+  /// Gerrit refused, with why.
+  handed?: Handed[];
+}
+
+/// A remark that the reader handed to the agent to send.
+export interface Handed {
+  id: string;
+  key: string;
+  /// Why Gerrit refused it. Null while the agent works on it.
+  error: string | null;
 }
 
 /// What a send did.
 export interface Sent {
   sent: string[];
   failed: { id: string; error: string }[];
+  /// The remarks handed to the agent, which sends them.
+  handed?: string[];
 }
 
 /// What staging a remark for Gerrit asks for.
@@ -307,7 +322,10 @@ export interface StoreEvent {
     | 'fix'
     | 'clean'
     | 'idle'
-    | 'sent';
+    | 'sent'
+    | 'send'
+    | 'sendFailed'
+    | 'fed';
   author: Author;
   key: string;
   id: string | null;

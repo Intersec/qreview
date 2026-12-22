@@ -125,6 +125,9 @@ Repeat until the user says the review is over:
      in `id` and carries it in `thread`, the user pressed **Apply** on that
      thread of Gerrit: fix that thread alone, as "Fix a change" says, and
      leave every other thread as it is.
+   - An event of kind `send`: the user clicked Send, and qreview has no
+     credentials for Gerrit. See "Send for the user, with your Gerrit
+     tools".
 3. Answer the thread. See "Answer a remark". Change nothing. If `thread` is empty, or a
    reply fails with `no comment`, the user deleted the thread: skip it, and
    do not look into why.
@@ -191,10 +194,79 @@ Rules:
 - On a change of a colleague, a remark is for the author: stage it without
   a request. See "A change of a colleague".
 
-**You never send anything to Gerrit.** No command does: the user sends from
-the page, and Gerrit keeps each remark as a draft that only the user sees
-until they publish it there. `stage` fails when Gerrit does not hold the
-version yet: tell the user that the change must be pushed first.
+**You never send on your own.** The user sends from the page, and Gerrit
+keeps each remark as a draft that only the user sees until they publish it
+there. `stage` fails when Gerrit does not hold the version yet: tell the
+user that the change must be pushed first.
+
+## Send for the user, with your Gerrit tools
+
+If qreview has credentials for Gerrit (`gerrit.auth.command`), it sends
+over the REST API itself, and you do nothing. Without them, a Send of the
+user comes to you: an event of kind `send`. Its `outbox` names the change
+(`change` is the number on Gerrit, and `project`), and lists the `drafts`.
+Each draft holds the `id` of the remark, its `patchSet` and `revision`, and
+`input`, the `CommentInput` of Gerrit: `path`, `line`, `range`, `side`,
+`message`, `in_reply_to` and `unresolved`. If qreview cannot build the
+drafts, the event carries `error` and no `outbox`: tell the user the error,
+and send nothing.
+
+If you have tools for Gerrit, such as a Gerrit MCP server:
+
+1. Create each draft with your tool that writes a **draft** comment, on
+   that change and on the patch set `patchSet`. Copy `input` as it is: the
+   `message`, the place, `in_reply_to` for a reply in a thread of Gerrit,
+   and `unresolved`. A reply staged with `--resolve` carries
+   `unresolved: false`. `input.side` is `PARENT` for a remark on the old
+   side of the diff, such as a deleted line; without it, the new side.
+   **If your tool cannot put the draft on that patch set or on that side,
+   do not create it elsewhere:** run `qreview sent <id> --error "<your
+   tool cannot write on patch set N | on the old side>"`. A draft on the
+   wrong patch set lands on other lines, and nothing says so.
+2. Report each one: `qreview sent <id> --draft <id that Gerrit gave>`. If
+   the tool gives no id, run `qreview sent <id>`: qreview then cannot tell
+   when the user discards that draft on Gerrit. If Gerrit refuses it, run
+   `qreview sent <id> --error "<why>"`. The page then shows the error, and
+   the remark stays staged.
+3. If `qreview sent` answers that the remark is not waiting for the agent,
+   the user took it back, or it went to Gerrit another way, while you
+   worked. Do not report it again, and do not delete the draft on your
+   own: tell the user the id of the draft you created, so that they can
+   discard it on Gerrit.
+
+A Send of the series gives one `send` event per change, all in the same
+wait. The user waits for all of them, so do them in one go: call your tool
+for every draft of every event at the same time, then run all the
+`qreview sent` commands in one shell command, joined with `;`.
+
+**Never publish a draft, and never vote.** Only the user publishes, on
+Gerrit. Send only the drafts of a `send` event, and only once. Change no
+text. If you have no tools for Gerrit, report each remark with `--error`,
+and say so to the user.
+
+A remark that you sent stays sent until qreview sees its draft gone from
+Gerrit. Without credentials, it sees only the drafts that you fed. If the
+user discarded a draft on Gerrit and wants to stage its remark again, read
+the drafts of the change with your tools and run `qreview feed` first (see
+below).
+
+## Read Gerrit for the user, with your Gerrit tools
+
+Without credentials, qreview reads Gerrit as an anonymous reader. It then
+misses the threads of a private change, and the drafts of the user. If the
+user says that threads of Gerrit are missing, and you have tools for
+Gerrit, read the comments and the drafts of the change with them. Write
+each list to a file, as JSON, and run:
+
+```sh
+qreview feed --key <key> --comments comments.json --drafts drafts.json
+```
+
+`<key>` is the `key` of the change in `qreview target`. Gerrit takes that
+Change-Id to name the change too. The JSON is the map of Gerrit, path to
+comments, or a list of comments that each carry their `path`. qreview then
+shows them as threads of Gerrit, with ids that read `gerrit:<id>`. Run it
+again to read the change again.
 
 ## Threads of Gerrit
 
@@ -364,6 +436,8 @@ Then wait for the replies of the user with the loop above.
 | `qreview stage <id> --body <text>` | Stage a thread for Gerrit, with the text for the author as its newest reply |
 | `qreview stage gerrit:<id> --body <text> [--resolve]` | Write a reply in a thread of Gerrit, staged, and resolve it with `--resolve` |
 | `qreview migrate --from <old> [--to <new>] [--done <ids>] [--blocked <id>=<text>]` | Declare a new version after an amend, and move its threads |
+| `qreview sent <id> [--draft <id>] [--error <text>]` | Report a remark of a `send` event: a draft on Gerrit now, or refused |
+| `qreview feed --key <key> --comments <file> [--drafts <file>]` | Give qreview the comments of Gerrit that you read with your own tools |
 | `qreview target` | The version that the page shows, the series, and `HEAD`, as JSON |
 | `qreview refresh` | Read the repository again |
 

@@ -460,25 +460,38 @@ pub fn forget_sent(store: &Store, key: &str, id: &str) -> Result<()> {
     store.save(&file)
 }
 
-/// Mark remarks sent to Gerrit, each with the id of its draft.
-pub fn mark_sent(store: &Store, key: &str, sent: &[(String, Option<String>)]) -> Result<()> {
+/// Mark remarks sent to Gerrit, each with the id of its draft. Answers the
+/// remarks it marked: only a remark still staged, so a late report neither
+/// revives a remark taken back nor replaces the draft of another send.
+pub fn mark_sent(
+    store: &Store,
+    key: &str,
+    sent: &[(String, Option<String>)],
+) -> Result<Vec<String>> {
     if sent.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let _lock = store.lock()?;
     let mut file = store.load(key, "")?;
     let now = now();
+    let mut marked = Vec::new();
     for comment in &mut file.comments {
         let Some((_, id)) = sent.iter().find(|(sent, _)| *sent == comment.id) else {
             continue;
         };
-        if let Some(gerrit) = comment.gerrit.as_mut() {
+        if let Some(gerrit) = comment.gerrit.as_mut()
+            && gerrit.state == Outbox::Staged
+        {
             gerrit.state = Outbox::Sent;
             gerrit.id = id.clone();
             gerrit.sent_at = Some(now.clone());
+            marked.push(comment.id.clone());
         }
     }
-    store.save(&file)
+    if !marked.is_empty() {
+        store.save(&file)?;
+    }
+    Ok(marked)
 }
 
 /// The comment whose text a staged comment sends to Gerrit: the newest
@@ -1200,6 +1213,32 @@ mod tests {
         assert_eq!(gerrit.state, Outbox::Staged);
         assert_eq!(gerrit.patch_set, 3);
         assert_eq!(f.file().comments[0].gerrit, Some(gerrit));
+    }
+
+    #[tokio::test]
+    async fn mark_sent_takes_only_a_remark_that_is_still_staged() {
+        let f = fixture().await;
+        let sent = f.target_on(Some(3)).add(staged("rename b")).await.unwrap();
+        let mark = |id: &str, draft: &str| {
+            mark_sent(
+                &f.store,
+                "I8f3a",
+                &[(id.to_owned(), Some(draft.to_owned()))],
+            )
+            .unwrap()
+        };
+        assert_eq!(mark(&sent.id, "r1"), vec![sent.id.clone()]);
+
+        // A late report, such as the agent's after a REST send, changes nothing.
+        assert!(mark(&sent.id, "a1").is_empty());
+        let gerrit = f.file().comments[0].gerrit.clone().unwrap();
+        assert_eq!(gerrit.id.as_deref(), Some("r1"));
+
+        // Nor does a report on a remark that the reader took back.
+        let back = f.target_on(Some(3)).add(staged("rename c")).await.unwrap();
+        edit(&f.store, "I8f3a", (&f.rev, Some(3)), &back.id, stage(None)).unwrap();
+        assert!(mark(&back.id, "a2").is_empty());
+        assert!(f.file().comments[1].gerrit.is_none());
     }
 
     #[tokio::test]
