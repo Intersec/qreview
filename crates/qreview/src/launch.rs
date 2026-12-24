@@ -174,7 +174,15 @@ impl Launcher {
         // The binary of this server, for commands and a procedure of the
         // same release. A profile that rebuilds `PATH` leaves it alone.
         let exe = std::env::current_exe().unwrap_or_default();
-        let child = pty_process::Command::new(&argv[0])
+        let mut command = pty_process::Command::new(&argv[0]);
+        // The agent runs in this terminal, not in the herdr pane of qreview,
+        // so it must not report itself as the agent of that pane.
+        for (name, _) in std::env::vars_os() {
+            if name.as_encoded_bytes().starts_with(b"HERDR_") {
+                command = command.env_remove(name);
+            }
+        }
+        let child = command
             .args(&argv[1..])
             .current_dir(&self.cwd)
             // What xterm.js understands, whatever terminal runs qreview.
@@ -399,6 +407,41 @@ mod tests {
         let status = exited(&launcher).await;
         assert_eq!(status.state, State::Exited);
         assert_eq!(status.code, Some(3));
+    }
+
+    #[tokio::test]
+    async fn the_agent_does_not_inherit_the_pane_of_herdr() {
+        const NAME: &str = "launch::tests::the_agent_does_not_inherit_the_pane_of_herdr";
+        // The tests share one environment, so the variables are set on a
+        // second process that runs this test alone.
+        if std::env::var("HERDR_PANE_ID").as_deref() != Ok("inherited") {
+            let run = tokio::process::Command::new(std::env::current_exe().unwrap())
+                .args([NAME, "--exact", "--nocapture"])
+                .env("HERDR_PANE_ID", "inherited")
+                .env("HERDR_ENV", "inherited")
+                .output()
+                .await
+                .unwrap();
+            let out = String::from_utf8_lossy(&run.stdout);
+            let err = String::from_utf8_lossy(&run.stderr);
+            assert!(run.status.success(), "{out}{err}");
+            // A name that matches no test succeeds too.
+            assert!(out.contains("1 passed"), "{out}{err}");
+            return;
+        }
+
+        let script = "echo pane=${HERDR_PANE_ID-unset} env=$HERDR_ENV end";
+        let launcher = Launcher::new(
+            Some(vec!["sh".to_owned(), "-c".to_owned(), script.to_owned()]),
+            [("HERDR_ENV".to_owned(), "configured".to_owned())],
+            std::env::temp_dir(),
+        );
+        let (_, mut rx) = launcher.attach();
+
+        launcher.start().unwrap();
+
+        let seen = read_until(&mut rx, " end").await;
+        assert!(seen.contains("pane=unset env=configured"), "{seen}");
     }
 
     #[tokio::test]
