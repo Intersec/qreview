@@ -1619,3 +1619,13 @@ Rejected:
 
 - **One choice for both pages.** The pane would hide or show itself on each move between the pages, against the last choice of the reader.
 - **A preference in `config.json`.** The fold button already gives the choice, and a key would make an older release refuse the file.
+
+## 2026-12-23 — A cursor on the rows of the file table
+
+On Gerrit, `j` and `k` walk the files of the change page, and `o` opens the page of one. In the Gerrit-like layout, a reader could not pick a file without the mouse or without opening its diff.
+
+**Decision.** The file table has a cursor on one row. `j` and `k` move it, `o` opens the page of the file, and `i` opens or closes its diff under the row. While a diff is open under its row, `j` and `k` walk its lines, so a reader can still write a remark there from the keyboard. `i` closes the diff and gives the keys back to the rows.
+
+**`u` closes the file.** The file used to stay open under its row after `u`. Then `j` would walk its lines, and not go to the next file. `u` now comes back to the row of the file, with no diff open. Back in the browser still returns to the change page as it was.
+
+Nothing in the storage format, the API routes or the export moves.

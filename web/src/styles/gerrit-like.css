@@ -175,6 +175,11 @@
 .gerrit-like .file-row:hover {
   background: var(--edge-soft);
 }
+/* The row the keyboard stands on. */
+.gerrit-like .file-row.is-cursor {
+  background: var(--pick);
+  border-left-color: var(--pick-edge);
+}
 .gerrit-like .file-row .mark {
   color: var(--ink-quiet);
   font-family: var(--code-font);

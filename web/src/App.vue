@@ -365,13 +365,16 @@ function goToFilePage(path: string) {
 }
 
 /// Back up from the page of a file to the change page, as `u` does on
-/// Gerrit. The file stays open under its row.
+/// Gerrit. No diff stays open, so `j` and `k` walk on from the row of the
+/// file.
 async function goUp() {
   const at = place.value;
-  fileView.value = false;
-  await goTo(at && { ...at, view: undefined }, Promise.resolve());
+  await goTo(
+    at && { ...at, file: undefined, view: undefined },
+    Promise.resolve(review.closeFile()),
+  );
   await nextTick();
-  document.querySelector('.work .file-row.is-picked')?.scrollIntoView({ block: 'start' });
+  document.querySelector('.work .file-row.is-cursor')?.scrollIntoView({ block: 'nearest' });
 }
 
 function goToVersion(ps: number | undefined, base: string | undefined) {
@@ -447,7 +450,9 @@ async function followThread(id: string) {
 /// Move to the file before or after the one being read.
 function stepFile(by: number) {
   const paths = files.value.filter(readable).map((f) => f.path);
-  const at = filePath.value === null ? -1 : paths.indexOf(filePath.value);
+  // With no file open, the walk starts from the row of the cursor.
+  const from = filePath.value ?? rowPath.value;
+  const at = from === null ? -1 : paths.indexOf(from);
   const next = paths[Math.min(Math.max(at + by, 0), paths.length - 1)];
   if (next) {
     void goToFile(next);
@@ -613,6 +618,27 @@ const pane = ref<InstanceType<typeof SidePane> | null>(null);
 /// The tab under the change page, as Gerrit has Files and Comments.
 const tab = ref<'files' | 'comments'>('files');
 
+/// The row of the file table that the keyboard stands on. It follows the
+/// file that opens, and outlives it, so `u` comes back to its row.
+const rowPath = ref<string | null>(null);
+watch([changeKey, filePath], ([key, path], [oldKey]) => {
+  if (path !== null) {
+    rowPath.value = path;
+  } else if (key !== oldKey) {
+    rowPath.value = null;
+  }
+});
+
+/// Move the cursor one line down or up: over the lines of the diff that is
+/// open, or over the rows of the file table when none is.
+function moveCursor(by: number) {
+  if (fileTable.value && filePath.value === null) {
+    void fileTable.value.moveRow(by);
+  } else {
+    diffView.value?.moveLine(by);
+  }
+}
+
 /// The threads of Gerrit on the change being read, every patch set
 /// together, as the Comments tab of Gerrit lists them.
 const threadsHere = computed(
@@ -717,10 +743,10 @@ function onKey(event: KeyboardEvent) {
   switch (event.key) {
     // The same keys Gerrit uses.
     case 'j':
-      diffView.value?.moveLine(1);
+      moveCursor(1);
       break;
     case 'k':
-      diffView.value?.moveLine(-1);
+      moveCursor(-1);
       break;
     case '.':
       diffView.value?.cursorToScreen();
@@ -784,6 +810,15 @@ function onKey(event: KeyboardEvent) {
         toggleSide();
       }
       break;
+    case 'o':
+    case 'i': {
+      // Only the file table has a row to open.
+      const path = fileTable.value?.current();
+      if (path) {
+        void (event.key === 'o' ? goToFilePage(path) : toggleFile(path));
+      }
+      break;
+    }
     case 'b':
       review.toggleBlame();
       break;
@@ -1274,6 +1309,7 @@ onBeforeUnmount(() => {
               <FileTable
                 v-if="tab === 'files'"
                 ref="fileTable"
+                v-model:cursor="rowPath"
                 :files="files"
                 :file-path="filePath"
                 :loading="loadingFiles"

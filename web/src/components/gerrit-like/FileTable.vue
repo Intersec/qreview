@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, ref } from 'vue';
+import { computed, inject, nextTick, ref } from 'vue';
 import { THREADS } from '@/diff/threads';
 import { COMMIT_MSG, readable } from '@/diff/paths';
 import { group } from '@/diff/tree';
@@ -13,6 +13,9 @@ const threads = inject(THREADS, null);
 const props = defineProps<{
   files: FileEntry[];
   filePath: string | null;
+  /// The row the keyboard stands on. The page keeps it, because this table
+  /// is gone while the page of a file is open.
+  cursor: string | null;
   /// True while the list is being read.
   loading: boolean;
   /// How many comments sit in each file.
@@ -28,6 +31,7 @@ const emit = defineEmits<{
   toggle: [path: string];
   /// Open the page of the file, as the name of a file on Gerrit does.
   open: [path: string];
+  'update:cursor': [path: string];
 }>();
 
 const filter = ref('');
@@ -65,7 +69,27 @@ function widthOf(lines: number): string {
   return `${(100 * lines) / largest.value}%`;
 }
 
-defineExpose({ focusFilter: () => box.value?.focus() });
+/// The rows the keyboard can stand on: those on the screen that open.
+const walkable = computed(() => shown.value.filter(readable).map((file) => file.path));
+
+/// The file under the cursor, or null when the filter hides its row.
+function current(): string | null {
+  return walkable.value.find((path) => path === props.cursor) ?? null;
+}
+
+async function moveRow(by: number) {
+  const rows = walkable.value;
+  const at = rows.findIndex((path) => path === props.cursor);
+  const next = rows[Math.min(Math.max(at + by, 0), rows.length - 1)];
+  if (next === undefined) {
+    return;
+  }
+  emit('update:cursor', next);
+  await nextTick();
+  document.querySelector('.work .file-row.is-cursor')?.scrollIntoView({ block: 'nearest' });
+}
+
+defineExpose({ focusFilter: () => box.value?.focus(), current, moveRow });
 </script>
 
 <template>
@@ -99,6 +123,7 @@ defineExpose({ focusFilter: () => box.value?.focus() });
           class="row-button file-row"
           :class="[
             file.entry.path === filePath ? 'is-picked' : '',
+            file.entry.path === cursor ? 'is-cursor' : '',
             readable(file.entry) ? '' : 'is-off',
           ]"
           :title="

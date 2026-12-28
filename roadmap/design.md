@@ -1781,6 +1781,11 @@ and Comments. No file opens by itself.
 - **Files** is a table with the columns of Gerrit: the path, the comments,
   the size and the lines. A click on a row opens its diff under the row, and
   a second click closes it. A click on the name of the file opens its page.
+  The table has a cursor on one row. While no diff is open, `j` and `k`
+  move it. While a diff is open, they move over its lines. `o` opens the
+  page of the file under the cursor, and `i` opens or closes its diff. The
+  cursor follows the file that opens. It skips a file that has nothing to
+  read, and a row that the filter hides.
 - **Comments** lists every thread of the change, every patch set together,
   by file: the threads of Gerrit, which only REST gives, and the remarks of
   the review. Unresolved shows those that wait, and All the resolved ones
@@ -1790,8 +1795,8 @@ and Comments. No file opens by itself.
 **The page of one file.** The diff page of Gerrit. On top, the number of the
 change, its subject, and a picker of the files of the change; on the right,
 `File X of N` with Prev, Up and Next. Under it, the patch set bar, then the
-diff. `[` and `]` walk the files, and `u` goes up to the change page, where
-the file stays open under its row. The page is `view=file` in the fragment,
+diff. `[` and `]` walk the files, and `u` goes up to the change page, with
+the cursor on the row of the file and no diff open. The page is `view=file` in the fragment,
 so Back returns to the change page.
 
 **The file pane.** On the left of both pages, the files of the change, as

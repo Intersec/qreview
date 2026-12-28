@@ -149,8 +149,9 @@ test.describe('in the Gerrit-like layout', () => {
 
     await head.getByRole('button', { name: 'Up' }).click();
     await expect(page.locator('.change-page')).toBeVisible();
-    // The file stays open under its row, as on Gerrit.
-    await expect(page.locator('.inline-diff .file-bar h2')).toContainText('net.blk');
+    // The cursor is on the row of the file, and no diff is open.
+    await expect(page.locator('.work .file-row.is-cursor')).toContainText('net.blk');
+    await expect(page.locator('.inline-diff')).toHaveCount(0);
   });
 
   test('the keys walk the files of the page, and u goes up', async ({ page }) => {
@@ -165,6 +166,55 @@ test.describe('in the Gerrit-like layout', () => {
 
     await page.keyboard.press('u');
     await expect(page.locator('.change-page')).toBeVisible();
+  });
+
+  test('j and k walk the rows, o opens the page, and u comes back to the row', async ({ page }) => {
+    const cursor = page.locator('.work .file-row.is-cursor');
+    const picker = page.locator('.file-head-bar').getByLabel('File');
+    const rows = page.locator('.work .file-row');
+    await expect(rows.nth(1)).toBeVisible();
+
+    // No row is picked yet, so there is no page to go to.
+    await page.keyboard.press('o');
+    await expect(page.locator('.change-page')).toBeVisible();
+
+    await page.keyboard.press('j');
+    await expect(rows.nth(0)).toHaveClass(/is-cursor/);
+    await page.keyboard.press('j');
+    await expect(rows.nth(1)).toHaveClass(/is-cursor/);
+    await page.keyboard.press('k');
+    await expect(rows.nth(0)).toHaveClass(/is-cursor/);
+    await page.keyboard.press('j');
+    await expect(cursor).toHaveCount(1);
+    await expect(page.locator('.inline-diff')).toHaveCount(0);
+
+    const path = await cursor.getAttribute('title');
+    await page.keyboard.press('o');
+    await expect(picker).toHaveValue(path!);
+
+    // No diff stays open, so the next key walks the rows again.
+    await page.keyboard.press('u');
+    await expect(rows.nth(1)).toHaveClass(/is-cursor/);
+    await expect(page.locator('.inline-diff')).toHaveCount(0);
+    await page.keyboard.press('k');
+    await expect(rows.nth(0)).toHaveClass(/is-cursor/);
+  });
+
+  test('i opens the diff under the row, and j walks its lines', async ({ page }) => {
+    const rows = page.locator('.work .file-row');
+    await expect(rows.nth(0)).toBeVisible();
+    await page.keyboard.press('j');
+    await page.keyboard.press('i');
+    await expect(page.locator('.inline-diff .file-bar h2')).toBeVisible();
+
+    await page.keyboard.press('j');
+    await expect(page.locator('.inline-diff .row-cursor')).toHaveCount(1);
+    await expect(rows.nth(0)).toHaveClass(/is-cursor/);
+
+    await page.keyboard.press('i');
+    await expect(page.locator('.inline-diff')).toHaveCount(0);
+    await page.keyboard.press('j');
+    await expect(rows.nth(1)).toHaveClass(/is-cursor/);
   });
 
   test('Back leaves the page of a file for the change page', async ({ page }) => {
