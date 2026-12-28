@@ -13,6 +13,7 @@ import PostedCard from './PostedCard.vue';
 import RenderedView from './RenderedView.vue';
 import { commitsOn, type BlameLine, type BlameTarget } from '@/diff/blame';
 import { gaps, type Gap } from '@/diff/gaps';
+import { heads } from '@/diff/heads';
 import { HOVERED, wordAt } from '@/diff/hover';
 import { FOLD_DONE, type FoldDone } from '@/diff/threads';
 import { COMMIT_MSG, label } from '@/diff/paths';
@@ -962,13 +963,10 @@ function startRange() {
   picked.value = { side: sideOf(row), start: line, end: line };
 }
 
-/// The first line of the next hunk, or of the one before.
+/// The first changed line of the next change, or of the one before.
 function moveHunk(by: number) {
-  const heads = blocks.value
-    .filter((block) => block.kind === 'hunk')
-    .map((block) => block.hunk?.rows[0])
-    .filter((row): row is Row => row !== undefined);
-  if (heads.length === 0) {
+  const stops = heads(shown.value);
+  if (stops.length === 0) {
     return;
   }
 
@@ -976,10 +974,10 @@ function moveHunk(by: number) {
   const here = list.findIndex((row) => key(row) === cursor.value);
   const found =
     by > 0
-      ? heads.find((head) => list.indexOf(head) > here)
-      : [...heads].reverse().find((head) => list.indexOf(head) < here);
+      ? stops.find((head) => list.indexOf(head) > here)
+      : [...stops].reverse().find((head) => list.indexOf(head) < here);
 
-  place(found ?? heads[by > 0 ? heads.length - 1 : 0]);
+  place(found ?? stops[by > 0 ? stops.length - 1 : 0]);
 }
 
 /// Where a line stands in the order the file is read: its block, then its
