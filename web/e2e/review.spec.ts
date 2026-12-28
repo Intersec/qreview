@@ -109,9 +109,13 @@ test('the keyboard walks the lines and the hunks', async ({ page }) => {
   await page.keyboard.press('j');
   expect(await page.locator('tr.row-cursor').textContent()).not.toBe(first);
 
-  // The second hunk starts at line 40, far below where j has walked.
+  // The changes are on lines 3 and 50, each under lines of context.
   await page.keyboard.press('n');
-  await expect(page.locator('tr.row-cursor')).toContainText('line 40');
+  await expect(page.locator('tr.row-cursor')).toContainText('line 3');
+  await page.keyboard.press('n');
+  await expect(page.locator('tr.row-cursor')).toContainText('line 50');
+  await page.keyboard.press('p');
+  await expect(page.locator('tr.row-cursor')).toContainText('line 3');
 });
 
 test('c writes on the line the keyboard is on', async ({ page }) => {
@@ -181,7 +185,7 @@ test('the question mark lists the keys', async ({ page }) => {
 
   const help = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
   await expect(help).toBeVisible();
-  await expect(help).toContainText('The next or the previous hunk');
+  await expect(help).toContainText('The next or the previous change of the file');
 
   await page.keyboard.press('Escape');
   await expect(help).toBeHidden();

@@ -55,6 +55,12 @@ test('a preference is kept for the next run', async ({ page }) => {
   // Twenty-five lines of context swallow the gap between the two hunks.
   await expect(page.getByRole('button', { name: /common lines/ })).toHaveCount(0);
 
+  // The two changes share that hunk, and n still stops on each.
+  await page.keyboard.press('n');
+  await expect(page.locator('tr.row-cursor')).toContainText('line 3');
+  await page.keyboard.press('n');
+  await expect(page.locator('tr.row-cursor')).toContainText('line 50');
+
   await page.reload();
   await openChange(page, /long: touch two places/);
   await openFile(page, 'long.c');
